@@ -35,7 +35,7 @@ function connect() {
       else { $('#edMsg').textContent = m.error; buzz(80); }
     } else if (m.t === 'me') onMe(m);
     else if (m.t === 'died') {
-      buzz([200, 80, 200]);
+      buzz([200, 80, 200]); $('#mutate').classList.remove('on');
       $('#deadTitle').textContent = m.by ? `Swallowed by ${m.by}!` : 'Your cell burst!';
       $('#deadInfo').textContent = `You reached ${m.mass} mass and scored ${m.score}. Parts from bigger stages come off, and you get half their DNA back.`;
       if (screen() !== 'editor') show('dead');
@@ -67,6 +67,7 @@ function onMe(m) {
   $('#evolveBtn').classList.toggle('ready', m.dna >= 6);
   renderAbilities(m.cd);
   renderBrood(m);
+  if (!m.offer) $('#mutate').classList.remove('on');
   $('#mutReady').hidden = !(m.alive && m.offer && !$('#mutate').classList.contains('on'));
   if (m.muts.length) $('#hTier').textContent += ` · ${m.muts.map((k) => MUTATIONS[k].name).join(', ')}`;
   if (!m.alive) {
@@ -117,7 +118,7 @@ function showMutations(options) {
     b.onclick = () => { send({ t: 'mutate', key: k }); $('#mutate').classList.remove('on'); toast(`${MUTATIONS[k].name}!`); buzz(40); };
     box.append(b);
   }
-  resetInput(); $('#mutate').classList.add('on');
+  resetInput(); $('#toast').classList.remove('on'); $('#mutate').classList.add('on');
 }
 $('#mutLater').onclick = () => $('#mutate').classList.remove('on');
 $('#mutReady').onclick = () => me.offer && showMutations(me.offer);

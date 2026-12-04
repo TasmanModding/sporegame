@@ -132,3 +132,19 @@ test('pond events: the apex beast shares a DNA prize among everyone who hurt it'
   assert.ok(boss.dead); assert.ok(a.dna - da > b.dna - db); assert.ok(b.dna > db);
   assert.equal(g.runEvent('bloom'), 'bloom'); assert.ok(g.food.length >= 160);
 });
+
+test('playtest fixes: no repeat mutations from shrinking, poison wears off, boss prize ignores overkill', () => {
+  const g = quiet(), p = g.join({}), c = swim(g, p);
+  g.gain(c, TIERS[1].minMass); p.offer = null;
+  c.mass = 40; g.tick(0.03, 10); g.gain(c, 20);
+  assert.equal(p.offer, null, 'growing back past the same stage offers nothing new');
+  const a = g.join({}), ca = swim(g, a); ca.muts.add('venom');
+  const v = g.makeCell({ bot: true, mass: 200 }); v.botThink = () => {};
+  g.damage(v, 1, ca); assert.ok(v.poison > 0);
+  for (let i = 0; i < 150; i++) g.tick(1 / 30, 100 + i * 33);
+  assert.ok(v.poison <= 0, 'poison wears off');
+  g.runEvent('apex'); const boss = g.cells.find((x) => x.boss), b = g.join({}), cb = swim(g, b);
+  const da = a.dna, db = b.dna; boss.hp = 600;
+  g.damage(boss, 300 / boss.armor, cb); g.damage(boss, 1e6, ca);
+  assert.ok(Math.abs((a.dna - da) - (b.dna - db)) <= 1, 'even split when damage was even');
+});

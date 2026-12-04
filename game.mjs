@@ -88,7 +88,9 @@ export class Game {
   }
   spawnApex() {
     const parts = [{ type: 'fang', a: 0 }, { type: 'thorn', a: 0.9 }, { type: 'thorn', a: -0.9 }, { type: 'plate', a: 2.3 }, { type: 'plate', a: -2.3 }, { type: 'whip', a: Math.PI }, { type: 'zap', a: Math.PI / 2 }];
-    return this.makeCell({ bot: true, boss: true, name: 'Abyssal Gulper', color: '#5b3a6e', mass: 650, parts, shape: 2, ...this.farSpot() });
+    const b = this.makeCell({ bot: true, boss: true, name: 'Abyssal Gulper', color: '#5b3a6e', mass: 650, parts, shape: 2, ...this.farSpot() });
+    b.life = 180; // sinks back into the deep after three minutes
+    return b;
   }
   farSpot(fromMass = 40) {
     let best = { x: WIDTH / 2, y: HEIGHT / 2 }, bestD = -1;
@@ -119,7 +121,7 @@ export class Game {
     p.dna += Math.floor((designCost(p.design.parts) - designCost(keep)) / 2);
     p.design.parts = keep; p.offer = null;
     p.cell = this.makeCell({ ...p.design, ...this.farSpot(), playerToken: p.token, team: p.id, mass: START_MASS });
-    p.cell.shield = 3;
+    p.cell.shield = 3; p.maxTier = 0;
     p.lastInput = now;
     return true;
   }
@@ -227,12 +229,12 @@ export class Game {
   // ---------- combat ----------
   allied(a, b) { return !!(a.team && a.team === b.team) || a.owner === b.id || b.owner === a.id; }
   leaderOf(c) { return c && c.follower ? this.cells.find((o) => o.id === c.owner && !o.dead) || c : c; }
-  damage(c, amt, src) {
+  damage(c, amt, src, fromPoison = false) {
     if (c.dead || c.shield > 0) return;
     const lead = this.leaderOf(src);
-    if (lead && lead.muts?.has('venom')) c.poison = Math.max(c.poison, 3);
-    const dealt = amt * c.armor;
-    c.hp -= dealt; c.hurt = 0.25;
+    if (!fromPoison && lead && lead.muts?.has('venom')) { c.poison = Math.max(c.poison, 3); c.poisonBy = lead; }
+    const dealt = Math.min(amt * c.armor, Math.max(0, c.hp));
+    c.hp -= amt * c.armor; c.hurt = 0.25;
     if (c.damagers && lead && lead.team) c.damagers.set(lead.team, (c.damagers.get(lead.team) || 0) + dealt);
     if (c.hp <= 0) this.kill(c, lead);
   }
@@ -284,7 +286,8 @@ export class Game {
     const p = c.playerToken && this.players.get(c.playerToken);
     if (!p) return;
     p.dna += m * 0.35;
-    if (c.tier > before) {
+    if (c.tier > before && c.tier > (p.maxTier || 0)) {
+      p.maxTier = c.tier;
       this.events.push({ k: 'evolve', x: c.x, y: c.y });
       p.notices.push({ t: 'tierUp', tier: c.tier });
       if (!p.offer) this.offerMutation(p);
@@ -323,6 +326,7 @@ export class Game {
       for (let i = 0; i < 8; i++) this.makeCell({ bot: true, name: 'Mite', color: '#8aa9ad', mass: rnd(8, 14), parts: [{ type: 'sieve', a: 0 }, { type: 'whip', a: Math.PI }], x: x + rnd(-200, 200), y: y + rnd(-200, 200), shape: 1 });
       this.setBanner('A swarm of tiny mites drifted in. Easy prey for fangs!');
     } else {
+      if (apexAlive) return this.runEvent('bloom');
       this.spawnApex();
       this.setBanner('The ABYSSAL GULPER rises! Team up and bring it down for a DNA prize.', 7);
     }
@@ -359,12 +363,13 @@ export class Game {
     for (const c of this.cells) {
       if (c.dead) continue;
       if (c.follower) this.broodThink(c, dt); else if (c.bot) this.botThink(c, dt);
+      if (c.boss && (c.life -= dt) <= 0) { c.dead = true; this.setBanner('The Abyssal Gulper sinks back into the deep…'); continue; }
       if (c.bud && (c.life -= dt) <= 0) { c.dead = true; for (let i = 0; i < 4; i++) this.spawnFood('meat', c.x + rnd(-10, 10), c.y + rnd(-10, 10), c.mass / 4); continue; }
       const r = radiusFor(c.mass);
       c.tier = tierFor(c.mass);
       for (const k in c.cd) c.cd[k] = Math.max(0, c.cd[k] - dt);
       c.hurt = Math.max(0, c.hurt - dt); c.shield = Math.max(0, c.shield - dt); c.frenzy = Math.max(0, c.frenzy - dt);
-      if (c.poison > 0) { c.poison -= dt; c.hp -= 7 * dt; if (c.hp <= 0) { this.kill(c, null); continue; } }
+      if (c.poison > 0) { c.poison -= dt; const by = c.poisonBy && !c.poisonBy.dead ? c.poisonBy : null; const s = c.shield; c.shield = 0; this.damage(c, 7 * dt / c.armor, by, true); c.shield = s; if (c.dead) continue; }
 
       const { x: ix, y: iy } = c.input, mag = Math.min(1, Math.hypot(ix, iy));
       let slow = 1; for (const cl of this.clouds) if (!(cl.team && cl.team === c.team) && cl.owner !== c.id && Math.hypot(cl.x - c.x, cl.y - c.y) < cl.r) slow = 0.5;
