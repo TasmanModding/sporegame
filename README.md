@@ -1,31 +1,50 @@
 # Tidal Cells
 
-A playable browser cell-stage game for a shared PC/TV screen and up to eight phone controllers on the same local network.
+A microbe party game for one shared screen and up to eight phone controllers on the same Wi-Fi. Everyone designs their own microbe on their phone, then fights to grow in one big pond shown on the laptop or TV.
 
-This is an original implementation inspired by cell-stage gameplay, **not a decompilation or port of Spore's executable**. It contains no Spore code or assets, and does not require Spore to be installed. It is an initial playable version, not a recreation of all of Spore's cell simulation or editor.
+It is an original game with its own names, parts, art and sounds. It is **not a decompilation or port of Spore** and contains no Spore code or assets.
 
-## Play on Windows
+## Start the game
 
-1. Double-click `start-game.cmd`. Node.js 20 or newer is required; Node 24 is already available on the development PC. No npm packages or downloads are needed.
-2. Keep that terminal open and open **http://localhost:3000** in your PC's browser. This is the shared game screen. Full screen is available in the upper right.
-3. Connect phones to the same Wi-Fi as the PC. Each phone opens one of the addresses shown on the main screen (for example, `http://192.168.1.42:3000/play`). **Do not use localhost on the phones.**
-4. Give each cell a name, color, body shape and diet, then tap **Dive into the pond**.
-5. Drag the joystick to swim. Hold **Burst** to dash when the three-second cooldown ends. Eat food to gain DNA and buy flagella, membrane and jaw upgrades.
+**Mac:** double-click `start-game.command` (the first time, right-click it and pick *Open*). **Windows:** double-click `start-game.cmd`. Or run `node server.mjs` in this folder. Node.js 20 or newer is needed. There are no npm packages to install.
 
-For keyboard testing, use **Play on this computer** to open a controller in another tab. Use WASD or arrow keys and Space. Each new controller tab gets a separate cell; reloading that tab reconnects to its existing cell. Keep the main-screen tab visible on the TV or another window.
+1. Keep the terminal window open. Open **http://localhost:3000** on the computer. That is the big screen. *Full screen* is top right, and click once anywhere to turn on sound.
+2. Phones join the same Wi-Fi and open the address shown on the big screen, for example `http://192.168.1.42:3000/play`. **Phones must not use localhost.**
+3. Each player names their microbe, picks a color and body shape, attaches parts, and taps **Dive in**.
 
-If Windows asks about Node.js network access, allow it on your **private home network** so phones can connect. If phones cannot connect, check that they use the displayed LAN address, that the devices are on the same non-guest network, and that the router does not isolate wireless clients. Multiple displayed addresses may include VPN or virtual adapters; use the address for your home network. No router port forwarding is needed.
+To test without a phone, click *Play on this computer*. That opens a controller tab you can drive with WASD or the arrow keys, Space to boost, and 1 to 3 for abilities.
 
-## Gameplay
+If the computer asks whether Node.js may accept network connections, allow it on your private home network. If a phone cannot connect, make sure it uses the address shown, is on the same (non-guest) network, and that the router does not isolate wireless devices.
 
-- Omnivores eat green plants, pink nutrients and smaller wild organisms.
-- Herbivores eat plants and should avoid wild organisms.
-- Carnivores eat nutrients and smaller wild organisms.
-- Growth increases body size every 12 food points. Jaws let meat eaters consume larger organisms; a burst also helps them attack.
-- Wild organisms can damage cells. Vitality recovers slowly, and food helps restore it. On death, the cell respawns and loses half its unspent DNA, retaining score and upgrades.
-- Player cells coexist without attacking one another. The pond runs continuously without a win condition.
-- Each upgrade has three levels costing 5, 10 and 15 DNA. Customization remains available while playing.
-- Inputs stop automatically if the controller stops sending them. Disconnected cells are removed after two minutes. The game has no persistent save; stopping the server clears the pond.
+## How to play
+
+- **Swim** with the joystick on the left half of your phone. **Boost** with the big button: you go much faster, but you shed mass behind you as food that others can eat.
+- **Eat** to grow. A *Sieve Mouth* eats green algae. A *Fang Mouth* eats red meat and can **swallow any cell that is clearly smaller than you** (about 20% smaller). Having both makes you an omnivore that gets a bit less from each bite.
+- **Fight.** Thorns hurt whatever they ram. Fangs bite whatever is in front of them. When a cell bursts it scatters meat everywhere.
+- **Grow through five stages:** Speck, Wisp, Drifter, Lurker and Behemoth. Each stage gives you one more part slot and unlocks new parts. Big cells slowly burn mass and swim slower, so the top spot is always up for grabs.
+- **Evolve.** Eating earns DNA. Tap **EVOLVE** any time to open the editor and spend it. Your cell keeps drifting in the pond while you edit, so pick a quiet moment. Removing a part refunds half its cost.
+- **Respawn.** If you are eaten you come back after three seconds as a Speck. Parts from bigger stages come off, and you get half their DNA back.
+- Wild microbes fill the pond. The fewer players there are, the more wild ones appear.
+
+### Parts
+
+| Part | Stage | What it does |
+| --- | --- | --- |
+| Sieve Mouth | Speck | Eat algae |
+| Fang Mouth | Speck | Eat meat, swallow smaller cells, bite what is in front |
+| Whiptail | Speck | Faster swimming |
+| Cilia Fringe | Speck | Sharper turns and faster acceleration |
+| Thorn | Speck | Hurts cells it rams; point it where you want to hit |
+| Husk Plate | Wisp | Take 25% less damage, a little slower |
+| Feeler | Wisp | Pulls nearby food toward you |
+| Vacuole | Wisp | More health and faster healing |
+| Pulse Jet ⚡ | Wisp | Button: sudden burst forward |
+| Murk Gland ⚡ | Drifter | Button: cloud that slows everyone else |
+| Zap Node ⚡ | Drifter | Button: electric pulse that hurts nearby cells |
+| Bile Duct | Lurker | Boosting leaves a toxic trail |
+| Budding Sac ⚡ | Lurker | Button: shed a decoy bud to escape hunters |
+
+Where you attach a part matters. Mouths, fangs and thorns work in the direction they point, and the eyes mark the front.
 
 ## Development
 
@@ -34,12 +53,9 @@ npm start
 npm test
 ```
 
-Alternatively run `node server.mjs` and `node --test tests/game.test.mjs tests/server.test.mjs` directly. `PORT` changes the listening port (default 3000).
+- `game.mjs` is the whole simulation (no networking), so it is easy to test and tweak. Balance numbers live at the top of the file and in `public/parts.js`.
+- `server.mjs` serves the pages and runs a 30 Hz authoritative simulation. Phones and the big screen talk to it over a small built-in WebSocket. Phones send joystick input about 30 times a second.
+- `public/host.js` draws the big screen. The camera keeps every player in view. `public/controller.js` is the phone controller and part editor. `public/render.js` draws cells for both.
+- Player tokens stay in each controller tab and never appear in what the big screen receives. Connections from other websites are refused.
 
-The server binds to `0.0.0.0` for LAN access. It runs a 20 Hz authoritative simulation, delivers snapshots through Server-Sent Events, and accepts authenticated player inputs through JSON HTTP requests. Browser Canvas renders the world and cell previews. Player bearer tokens are scoped to controller tabs and are never included in shared snapshots. All graphics, fonts and code work without external services or internet access once Node is installed.
-
-## Scope and hosting
-
-This version hosts on your PC and is intended for a trusted local network. The browser alone does not host the server: the terminal must stay open. No AirConsole account is needed. A publicly accessible click-to-host service would require deployment of a multiplayer backend, room isolation and additional abuse controls; this version has not been deployed online.
-
-The original Spore installation is not modified. Nothing is automatically uploaded to GitHub.
+`PORT` changes the listening port (default 3000). This version is meant for a trusted home network. Hosting it on the internet would need rooms, accounts and abuse controls.

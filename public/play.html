@@ -1,9 +1,38 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#071d25"><title>Tidal Cells — Your cell</title><link rel="stylesheet" href="/style.css"></head>
-<body class="phone"><header class="phone-header"><a href="/" class="brand">◉ TIDAL <b>CELLS</b></a><span id="connection" class="status">Connecting…</span></header>
-<main><section id="creator"><div class="eyebrow">FROM A SMALL BEGINNING</div><h1>Meet your next life.</h1><p>A tiny cell with a whole pond ahead.</p><div class="preview-wrap"><canvas id="preview" width="400" height="220" aria-label="Your cell preview"></canvas><span id="dietHint">Eat plants & nutrients</span></div>
-<form id="createForm"><label for="name">CELL NAME</label><input id="name" maxlength="20" placeholder="Little wanderer" autocomplete="nickname" value="Little wanderer" required><fieldset><legend>COLOR</legend><div id="colors" class="color-options"></div></fieldset><div class="form-row"><label>BODY<select id="shape"><option value="round">Round</option><option value="oval">Oval</option><option value="star">Lobed</option></select></label><label>DIET<select id="diet"><option value="omnivore">Omnivore</option><option value="herbivore">Herbivore</option><option value="carnivore">Carnivore</option></select></label></div><button class="button primary" id="join" type="submit">Dive into the pond</button></form><p class="micro">Watch the main screen. Steer from here.</p></section>
-<section id="controls" hidden><div class="cell-heading"><div><div class="eyebrow">YOUR LITTLE LIFE</div><h1 id="cellName"></h1></div><button id="edit" class="quiet">Customize</button></div><div class="stats"><div><span id="dna">0</span><small>DNA</small></div><div><span id="level">1</span><small>LEVEL</small></div><div><span id="score">0</span><small>FOOD</small></div></div><div class="health-label"><span>Vitality</span><span id="healthText">100%</span></div><progress id="health" value="100" max="100" aria-label="Vitality"></progress>
-<div class="control-area"><div id="joystick" role="group" aria-label="Touch joystick. Drag to swim, or use arrow keys or WASD."><span class="stick-guide">SWIM</span><div id="knob"></div></div><button id="dash" class="dash">BURST<small id="dashHint">READY</small></button></div><p class="control-hint">Drag to swim · Hold burst to dash<br>Keyboard: WASD / arrows + Space</p>
-<div class="evolve-heading"><span class="eyebrow">EVOLVE YOUR CELL</span><span>3 levels per part</span></div><div class="upgrades"><button data-part="speed"><b>≋</b><span>Flagella<small>Swim faster</small></span><em>5 DNA</em></button><button data-part="armor"><b>◇</b><span>Membrane<small>Take less damage</small></span><em>5 DNA</em></button><button data-part="mouth"><b>⋈</b><span>Jaws<small>Eat larger organisms</small></span><em>5 DNA</em></button></div><p class="micro">Eat to earn DNA. Wild organisms can hurt you.<br>If you perish, respawn with half your unspent DNA.</p><button id="leave" class="quiet leave">Leave pond</button></section>
-<p id="message" role="status" aria-live="polite"></p></main><script type="module" src="/controller.js"></script></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#071d25"><meta name="apple-mobile-web-app-capable" content="yes"><title>Tidal Cells — Your cell</title><link rel="stylesheet" href="/style.css"></head>
+<body class="phone">
+<div id="conn" class="overlay">Connecting…</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<section id="editor" class="screen">
+  <div class="ed-top"><input id="name" maxlength="16" placeholder="Name your microbe" autocomplete="nickname"><div id="dnaBox" class="dna">🧬 0</div></div>
+  <div class="row" id="colors"></div>
+  <div class="row" id="shapes"></div>
+  <div id="previewWrap"><canvas id="preview" aria-label="Your cell. Tap to attach or remove parts."></canvas><div id="slots" class="slots"></div></div>
+  <div id="edMsg" class="ed-msg">Pick a part below, then tap your cell to attach it. Tap a part on the cell to remove it.</div>
+  <div id="palette"></div>
+  <div class="ed-bottom"><button class="quiet" id="edCancel" type="button">Back</button><button class="primary" id="edGo" type="button">Dive in</button></div>
+</section>
+
+<section id="pad" class="screen">
+  <div class="hud">
+    <div><div class="big" id="hMass">0</div><div class="sub" id="hTier">Speck</div></div>
+    <div class="mid"><div class="big" id="hRank">#-</div><div class="sub">rank</div></div>
+    <button class="evolve" id="evolveBtn" type="button">🧬 <span id="hDna">0</span><small>EVOLVE</small></button>
+  </div>
+  <div class="hp"><div id="hpfill"></div></div>
+  <div class="area">
+    <div id="stickZone"><div id="stickHint">Touch and drag anywhere here to swim<br><small>Keyboard: WASD / arrows · Space to boost · 1-3 abilities</small></div><div id="stickBase"><div id="stickKnob"></div></div></div>
+    <div class="btns"><div id="abil"></div><button class="round" id="boost" type="button">BOOST<small>sheds mass</small></button></div>
+  </div>
+</section>
+
+<section id="dead" class="screen">
+  <div class="eyebrow">THE POND TAKES BACK ITS OWN</div>
+  <h1 id="deadTitle">You were eaten!</h1>
+  <p id="deadInfo"></p>
+  <button class="primary" id="respawn" type="button" disabled>Respawn</button>
+  <button class="quiet" id="deadEdit" type="button">Change my design first</button>
+  <button class="quiet leave" id="leave" type="button">Leave the pond</button>
+</section>
+<script type="module" src="/controller.js"></script></body></html>

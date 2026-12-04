@@ -1,69 +1,235 @@
-import { COLORS, cell } from './render.js';
-const $ = s => document.querySelector(s);
-let color = COLORS[0], token = null, id = null, current = null, editing = false, online = false, sending = false;
-let vector = { x: 0, y: 0 }, dashHeld = false, joystickPointer = null;
-const keys = new Set();
-function stored(storage, key) { try { return storage.getItem(key); } catch { return null; } }
-function save(storage, key, value) { try { value === null ? storage.removeItem(key) : storage.setItem(key, value); } catch {} }
-token = stored(sessionStorage, 'tidal-token');
-try { const d = JSON.parse(stored(localStorage, 'tidal-design')); if (d) { $('#name').value = d.name; $('#shape').value = d.shape; $('#diet').value = d.diet; color = COLORS.includes(d.color) ? d.color : color; } } catch {}
-const draft = () => ({ name: $('#name').value, color, shape: $('#shape').value, diet: $('#diet').value });
-function message(text) { $('#message').textContent = text; }
-function showCreator() { $('#creator').hidden = false; $('#controls').hidden = true; resetInput(); }
-function showControls() { $('#creator').hidden = true; $('#controls').hidden = false; editing = false; }
-async function api(path, value = {}) {
-  const response = await fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, ...value }), signal: AbortSignal.timeout(4000) });
-  const result = await response.json();
-  if (!response.ok) { if (response.status === 401) { token = null; id = null; save(sessionStorage, 'tidal-token', null); showCreator(); $('#join').textContent = 'Dive into the pond'; } throw new Error(result.error || 'Could not connect.'); }
-  return result;
+// Phone controller and microbe editor.
+import { PARTS, PART_COLORS, TIERS, radiusFor } from './parts.js';
+import { drawCell, shapeScale } from './render.js';
+
+const $ = (s) => document.querySelector(s);
+const COLORS = ['#72efc1', '#ffb86c', '#b497ff', '#ff799c', '#7ad5ff', '#f5e681', '#c3ff6b', '#ff6b6b'];
+const SHAPES = ['Round', 'Oval', 'Lobed', 'Teardrop'];
+const stored = (s, k) => { try { return s.getItem(k); } catch { return null; } };
+const save = (s, k, v) => { try { v === null ? s.removeItem(k) : s.setItem(k, v); } catch {} };
+
+let ws = null, token = stored(sessionStorage, 'tidal-token');
+let design = (() => { try { return JSON.parse(stored(localStorage, 'tidal-design')); } catch { return null; } })()
+  || { name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], shape: 0, parts: [{ type: 'sieve', a: 0 }] };
+let draft = null, selPart = null, joined = false, hasSwum = false;
+let me = { dna: 0, alive: false, tier: 0, hp: 1, cd: [], respawnIn: 0 };
+
+const screen = () => document.querySelector('.screen.on')?.id;
+function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); if (id === 'editor') resizePreview(); }
+function toast(text, ms = 1800) { const t = $('#toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), ms); }
+const buzz = (p) => { try { navigator.vibrate?.(p); } catch {} };
+const send = (o) => ws?.readyState === 1 && ws.send(JSON.stringify(o));
+
+// ---------- connection ----------
+function connect() {
+  ws = new WebSocket(`ws://${location.host}`);
+  ws.onopen = () => { $('#conn').classList.remove('on'); send({ t: 'join', token, design }); };
+  ws.onclose = () => { $('#conn').textContent = 'Reconnecting…'; $('#conn').classList.add('on'); resetInput(); setTimeout(connect, 1000); };
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.t === 'welcome') {
+      token = m.token; save(sessionStorage, 'tidal-token', token); design = m.design; me.dna = m.dna;
+      if (!joined) { joined = true; hasSwum = m.alive; if (m.alive) show('pad'); else openEditor(); }
+    } else if (m.t === 'designResult') {
+      if (m.ok) { me.dna = m.dna; design = m.design; save(localStorage, 'tidal-design', JSON.stringify(design)); hasSwum = true; show(me.alive || true ? 'pad' : 'dead'); toast('Evolved!'); }
+      else { $('#edMsg').textContent = m.error; buzz(80); }
+    } else if (m.t === 'me') onMe(m);
+    else if (m.t === 'died') {
+      buzz([200, 80, 200]);
+      $('#deadTitle').textContent = m.by ? `Swallowed by ${m.by}!` : 'Your cell burst!';
+      $('#deadInfo').textContent = `You reached ${m.mass} mass and scored ${m.score}. Parts from bigger stages come off, and you get half their DNA back.`;
+      if (screen() !== 'editor') show('dead');
+    } else if (m.t === 'tierUp') {
+      buzz([60, 40, 60, 40, 120]);
+      toast(`You grew into a ${TIERS[m.tier].name}! New part slot and parts unlocked. Tap EVOLVE.`, 3200);
+    } else if (m.t === 'error') {
+      if (m.rejoin) { token = null; save(sessionStorage, 'tidal-token', null); joined = false; send({ t: 'join', design }); }
+      else toast(m.error);
+    }
+  };
 }
-function selectColor() { for (const button of $('#colors').children) button.setAttribute('aria-pressed', String(button.dataset.color === color)); }
-COLORS.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.background = c; b.dataset.color = c; b.setAttribute('aria-label', ['Mint', 'Amber', 'Lilac', 'Coral', 'Sky', 'Lemon'][i]); b.onclick = () => { color = c; selectColor(); }; $('#colors').append(b); }); selectColor();
-const ctx = $('#preview').getContext('2d');
-function preview(time) { if (!$('#creator').hidden) { ctx.clearRect(0, 0, 400, 220); cell(ctx, { ...draft(), x: 205, y: 108, radius: 48, angle: -.15, speed: current?.speed || 0, armor: current?.armor || 0, mouth: current?.mouth || 0 }, time / 1000); $('#dietHint').textContent = { omnivore: 'Eat plants, nutrients & smaller organisms', herbivore: 'Eat green plants. Avoid wild organisms.', carnivore: 'Eat pink nutrients & smaller organisms' }[$('#diet').value]; } requestAnimationFrame(preview); } requestAnimationFrame(preview);
-$('#createForm').onsubmit = async event => {
-  event.preventDefault(); $('#join').disabled = true; message('');
-  try {
-    if (editing && token) await api('design', { design: draft() });
-    else { const result = await api('join', { design: draft() }); token = result.token; id = result.id; save(sessionStorage, 'tidal-token', token); }
-    save(localStorage, 'tidal-design', JSON.stringify(draft())); showControls();
-  } catch (error) { message(error.message); } finally { $('#join').disabled = false; }
-};
-$('#edit').onclick = () => { editing = true; $('#join').textContent = 'Back to the pond'; showCreator(); };
-$('#leave').onclick = async () => { try { await api('leave'); token = null; id = null; current = null; save(sessionStorage, 'tidal-token', null); $('#join').textContent = 'Dive into the pond'; showCreator(); message('You left the pond. Come back any time.'); } catch (error) { message(error.message); } };
-for (const button of document.querySelectorAll('[data-part]')) button.onclick = async () => { try { await api('upgrade', { part: button.dataset.part }); message(`${button.querySelector('span').firstChild.textContent} evolved!`); } catch (error) { message(error.message); } };
-const events = new EventSource('/events');
-events.onopen = () => { online = true; $('#connection').textContent = 'Connected'; $('#connection').classList.remove('offline'); };
-events.onerror = () => { online = false; resetInput(); $('#connection').textContent = 'Reconnecting…'; $('#connection').classList.add('offline'); };
-events.onmessage = event => {
-  const state = JSON.parse(event.data); const p = state.players.find(p => p.id === id); if (!p) return; current = p;
-  $('#cellName').textContent = p.name; $('#cellName').style.color = p.color; $('#dna').textContent = p.dna; $('#level').textContent = p.level; $('#score').textContent = p.score;
-  $('#health').value = p.health; $('#healthText').textContent = `${Math.ceil(p.health)}%`;
-  $('#dashHint').textContent = p.dashCooldown > 0 ? `${p.dashCooldown.toFixed(1)}s` : 'READY';
-  for (const button of document.querySelectorAll('[data-part]')) { const level = p[button.dataset.part]; button.disabled = level >= 3 || p.dna < (level + 1) * 5; button.querySelector('em').textContent = level >= 3 ? 'MAX' : `${(level + 1) * 5} DNA`; button.title = `Level ${level} of 3`; }
-};
-if (token) api('join', { design: draft() }).then(result => { token = result.token; id = result.id; save(sessionStorage, 'tidal-token', token); showControls(); }).catch(error => { token = null; save(sessionStorage, 'tidal-token', null); message(error.message); });
-function resetInput() { vector = { x: 0, y: 0 }; dashHeld = false; keys.clear(); joystickPointer = null; $('#knob').style.transform = ''; }
-function move(event) {
-  const rect = $('#joystick').getBoundingClientRect(), radius = rect.width * .34;
-  let x = (event.clientX - rect.left - rect.width / 2) / radius, y = (event.clientY - rect.top - rect.height / 2) / radius;
-  const magnitude = Math.max(1, Math.hypot(x, y)); x /= magnitude; y /= magnitude; vector = { x, y };
-  $('#knob').style.transform = `translate(${x * radius}px, ${y * radius}px)`;
+connect();
+
+let lastHp = 1;
+function onMe(m) {
+  const wasAlive = me.alive; me = m;
+  $('#hMass').textContent = `${m.mass} mass`;
+  $('#hTier').textContent = TIERS[m.tier].name + (m.tier < TIERS.length - 1 ? ` · next at ${TIERS[m.tier + 1].minMass}` : ' · top of the pond');
+  $('#hRank').textContent = m.alive ? `#${m.rank}` : '#-';
+  $('#hDna').textContent = m.dna;
+  $('#hpfill').style.width = `${m.hp * 100}%`; $('#hpfill').classList.toggle('low', m.hp < 0.4);
+  if (m.alive && m.hp < lastHp - 0.04) buzz(35);
+  lastHp = m.hp;
+  $('#evolveBtn').classList.toggle('ready', m.dna >= 6);
+  renderAbilities(m.cd);
+  if (!m.alive) {
+    $('#respawn').disabled = m.respawnIn > 0;
+    $('#respawn').textContent = m.respawnIn > 0 ? `Respawn in ${Math.ceil(m.respawnIn / 1000)}` : 'Respawn';
+    if (screen() === 'pad') show('dead');
+  } else if (!wasAlive && screen() === 'dead') show('pad');
+  if (screen() === 'editor') { updateEditorInfo(); if (draft && m.tier !== draft._tier) buildPalette(); }
 }
-$('#joystick').onpointerdown = event => { if (joystickPointer !== null) return; joystickPointer = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); move(event); };
-$('#joystick').onpointermove = event => { if (event.pointerId === joystickPointer) move(event); };
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('#joystick').addEventListener(type, event => { if (event.pointerId === joystickPointer) { joystickPointer = null; vector = { x: 0, y: 0 }; $('#knob').style.transform = ''; } });
-$('#dash').onpointerdown = event => { dashHeld = true; event.currentTarget.setPointerCapture(event.pointerId); };
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('#dash').addEventListener(type, () => { dashHeld = false; });
-window.addEventListener('keydown', event => { if ($('#controls').hidden) return; const key = event.key.toLowerCase(); if (['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright', ' '].includes(key)) { event.preventDefault(); keys.add(key); } });
-window.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
-window.addEventListener('blur', resetInput); document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
-setInterval(async () => {
-  if (!token || !online || sending) return;
-  sending = true;
-  let x = vector.x, y = vector.y;
-  if (keys.size) { x = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft')); y = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup')); }
-  if ($('#controls').hidden || document.hidden) { x = 0; y = 0; }
-  try { await api('input', { x, y, dash: !$('#controls').hidden && !document.hidden && (dashHeld || keys.has(' ')) }); }
-  catch (error) { message(error.name === 'TimeoutError' ? 'Connection interrupted. Reconnecting…' : error.message); } finally { sending = false; }
-}, 65);
+
+// ---------- abilities ----------
+let abilKey = '';
+function renderAbilities(cd) {
+  const key = cd.map((c) => c[0]).join();
+  if (key !== abilKey) {
+    abilKey = key; const box = $('#abil'); box.replaceChildren();
+    cd.forEach(([a], i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'round ability'; b.style.background = PART_COLORS[a];
+      b.textContent = PARTS[a].name; const v = document.createElement('div'); v.className = 'cdv'; b.append(v);
+      const fire = (e) => { e.preventDefault(); send({ t: 'ab', a }); buzz(20); };
+      b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);
+      box.append(b);
+    });
+  }
+  cd.forEach(([, v], i) => { const el = $('#abil').children[i]; if (el) el.querySelector('.cdv').style.height = `${v * 100}%`; });
+}
+
+// ---------- joystick + boost ----------
+const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 }, keys = new Set();
+let boost = false;
+const zone = $('#stickZone'), base = $('#stickBase'), knob = $('#stickKnob'), R = 60;
+function stickStart(id, cx, cy) {
+  const rect = zone.getBoundingClientRect();
+  Object.assign(stick, { id, ox: cx, oy: cy });
+  base.style.display = 'block'; base.style.left = `${cx - rect.left}px`; base.style.top = `${cy - rect.top}px`;
+  $('#stickHint').style.display = 'none'; stickMove(cx, cy);
+}
+function stickMove(cx, cy) {
+  let dx = cx - stick.ox, dy = cy - stick.oy; const d = Math.hypot(dx, dy);
+  if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+  stick.x = dx / R; stick.y = dy / R;
+  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+}
+function stickEnd() { stick.id = null; stick.x = stick.y = 0; knob.style.transform = 'translate(-50%,-50%)'; base.style.display = 'none'; }
+function resetInput() { stickEnd(); boost = false; keys.clear(); $('#boost').classList.remove('on'); }
+zone.addEventListener('pointerdown', (e) => { if (stick.id === null) { zone.setPointerCapture(e.pointerId); stickStart(e.pointerId, e.clientX, e.clientY); } });
+zone.addEventListener('pointermove', (e) => { if (e.pointerId === stick.id) stickMove(e.clientX, e.clientY); });
+for (const ev of ['pointerup', 'pointercancel']) zone.addEventListener(ev, (e) => { if (e.pointerId === stick.id) stickEnd(); });
+const bb = $('#boost');
+bb.addEventListener('pointerdown', (e) => { bb.setPointerCapture(e.pointerId); boost = true; bb.classList.add('on'); buzz(15); });
+for (const ev of ['pointerup', 'pointercancel']) bb.addEventListener(ev, () => { boost = false; bb.classList.remove('on'); });
+addEventListener('keydown', (e) => {
+  if (screen() !== 'pad') return;
+  keys.add(e.code);
+  const n = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code];
+  if (n !== undefined && me.cd[n]) send({ t: 'ab', a: me.cd[n][0] });
+  if (e.code === 'Space') e.preventDefault();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', resetInput);
+document.addEventListener('visibilitychange', () => document.hidden && resetInput());
+
+setInterval(() => {
+  if (screen() !== 'pad') return;
+  let { x, y } = stick;
+  const kx = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft'));
+  const ky = (keys.has('KeyS') || keys.has('ArrowDown')) - (keys.has('KeyW') || keys.has('ArrowUp'));
+  if (kx || ky) { const l = Math.hypot(kx, ky); x = kx / l; y = ky / l; }
+  send({ t: 'in', x: +x.toFixed(2), y: +y.toFixed(2), b: boost || keys.has('Space') ? 1 : 0 });
+}, 33);
+
+// ---------- dead screen ----------
+$('#respawn').onclick = () => { send({ t: 'spawn' }); show('pad'); };
+$('#deadEdit').onclick = () => openEditor();
+$('#evolveBtn').onclick = () => openEditor();
+$('#leave').onclick = () => { send({ t: 'leave' }); token = null; save(sessionStorage, 'tidal-token', null); joined = false; hasSwum = false; toast('You left the pond. Come back any time.'); send({ t: 'join', design }); };
+
+// ---------- editor ----------
+const cost = (parts) => parts.reduce((s, p) => s + PARTS[p.type].cost, 0);
+const tierNow = () => (me.alive ? me.tier : 0);
+function openEditor() {
+  resetInput(); send({ t: 'in', x: 0, y: 0, b: 0 });
+  draft = JSON.parse(JSON.stringify(design));
+  // when you respawn you start small, so plan with starting parts only
+  if (!me.alive) draft.parts = draft.parts.filter((p) => PARTS[p.type].tier === 0).slice(0, TIERS[0].slots);
+  $('#name').value = draft.name || '';
+  $('#edMsg').textContent = me.alive ? 'Careful: your cell keeps drifting in the pond while you edit!' : 'Pick a part below, then tap your cell to attach it. Tap a part on the cell to remove it.';
+  $('#edCancel').style.display = hasSwum ? '' : 'none';
+  selPart = null; buildColors(); buildShapes(); buildPalette(); show('editor'); updateEditorInfo();
+}
+$('#edCancel').onclick = () => show(me.alive ? 'pad' : 'dead');
+$('#edGo').onclick = () => {
+  draft.name = $('#name').value.trim() || 'Little cell';
+  if (!draft.parts.some((p) => PARTS[p.type].kind === 'mouth')) { $('#edMsg').textContent = 'Your microbe needs a mouth to eat!'; buzz(80); return; }
+  const { _tier, ...d } = draft;
+  send({ t: 'design', design: d });
+};
+function buildColors() {
+  const box = $('#colors'); box.replaceChildren();
+  for (const c of COLORS) { const b = document.createElement('button'); b.type = 'button'; b.className = 'swatch' + (c === draft.color ? ' sel' : ''); b.style.background = c; b.setAttribute('aria-label', `Color ${c}`); b.onclick = () => { draft.color = c; buildColors(); }; box.append(b); }
+}
+function buildShapes() {
+  const box = $('#shapes'); box.replaceChildren();
+  SHAPES.forEach((n, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (i === draft.shape ? ' sel' : ''); b.textContent = n; b.onclick = () => { draft.shape = i; buildShapes(); }; box.append(b); });
+}
+function buildPalette() {
+  const tier = tierNow(); draft._tier = tier;
+  const box = $('#palette'); box.replaceChildren();
+  for (const [k, p] of Object.entries(PARTS)) {
+    const locked = p.tier > tier, el = document.createElement('button');
+    el.type = 'button'; el.className = 'part' + (locked ? ' locked' : '') + (selPart === k ? ' sel' : '');
+    const head = document.createElement('b'), dot = document.createElement('i'), nm = document.createElement('span'), c = document.createElement('em');
+    dot.style.background = PART_COLORS[k]; nm.textContent = p.name + (p.kind === 'active' ? ' ⚡' : ''); c.textContent = p.cost;
+    head.append(dot, nm, c);
+    const d = document.createElement('small'); d.textContent = locked ? `🔒 Grow to ${TIERS[p.tier].name}` : p.desc;
+    el.append(head, d);
+    el.onclick = () => {
+      if (locked) { $('#edMsg').textContent = `${p.name} unlocks when you grow to ${TIERS[p.tier].name}.`; return; }
+      selPart = selPart === k ? null : k; buildPalette();
+      $('#edMsg').textContent = selPart ? `Tap your cell where ${p.name} should go. The eyes point forward.` : '';
+    };
+    box.append(el);
+  }
+}
+function updateEditorInfo() {
+  if (!draft) return;
+  const tier = tierNow(), delta = cost(draft.parts) - cost(design.parts), price = delta > 0 ? delta : -Math.floor(-delta / 2);
+  $('#dnaBox').textContent = `🧬 ${me.dna}`;
+  $('#slots').textContent = `${draft.parts.length} / ${TIERS[tier].slots} part slots · ${TIERS[tier].name}`;
+  $('#edGo').textContent = price > 0 ? `Evolve · ${price} DNA` : price < 0 ? `Evolve · +${-price} DNA back` : me.alive ? 'Back to the pond' : 'Dive in';
+  $('#edGo').disabled = price > me.dna;
+}
+
+// live preview using the same drawing as the big screen; front (eyes) points up
+const pv = $('#preview'), pctx = pv.getContext('2d');
+let pvR = 60, seed = Math.random() * 100;
+function resizePreview() {
+  const r = pv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  pv.width = r.width * d; pv.height = r.height * d; pctx.setTransform(d, 0, 0, d, 0, 0);
+  pvR = Math.min(r.width, r.height) * 0.27;
+}
+addEventListener('resize', () => screen() === 'editor' && resizePreview());
+function geom() { const r = pv.getBoundingClientRect(); return { cx: r.width / 2, cy: r.height / 2, rect: r }; }
+function previewLoop(now) {
+  if (screen() === 'editor' && draft) {
+    const { cx, cy, rect } = geom();
+    pctx.clearRect(0, 0, rect.width, rect.height);
+    drawCell(pctx, { x: cx, y: cy, angle: -Math.PI / 2, color: draft.color, shape: draft.shape, parts: draft.parts.map((p) => [p.type, p.a]), seed }, now / 1000, pvR);
+    // tap targets for removing parts
+    for (const p of draft.parts) {
+      const sa = p.a - Math.PI / 2, rr = pvR * shapeScale(draft.shape, p.a) * 1.05;
+      pctx.strokeStyle = selPart ? 'rgba(255,255,255,.15)' : 'rgba(255,255,255,.35)'; pctx.lineWidth = 1.5;
+      pctx.beginPath(); pctx.arc(cx + Math.cos(sa) * rr, cy + Math.sin(sa) * rr, 15, 0, 6.28); pctx.stroke();
+    }
+  }
+  requestAnimationFrame(previewLoop);
+}
+requestAnimationFrame(previewLoop);
+pv.addEventListener('click', (e) => {
+  const { cx, cy, rect } = geom(), x = e.clientX - rect.left, y = e.clientY - rect.top;
+  let a = Math.atan2(y - cy, x - cx) + Math.PI / 2; a = Math.atan2(Math.sin(a), Math.cos(a));
+  for (let i = 0; i < draft.parts.length; i++) {
+    const p = draft.parts[i], sa = p.a - Math.PI / 2, rr = pvR * shapeScale(draft.shape, p.a) * 1.05;
+    if (Math.hypot(cx + Math.cos(sa) * rr - x, cy + Math.sin(sa) * rr - y) < 20) {
+      draft.parts.splice(i, 1); $('#edMsg').textContent = `Removed ${PARTS[p.type].name}.`; updateEditorInfo(); return;
+    }
+  }
+  if (!selPart) { $('#edMsg').textContent = 'Pick a part from the list first.'; return; }
+  const tier = tierNow();
+  if (draft.parts.length >= TIERS[tier].slots) { $('#edMsg').textContent = `No free slots. Grow bigger for more (${TIERS[tier].slots} now).`; buzz(60); return; }
+  draft.parts.push({ type: selPart, a: +a.toFixed(2) });
+  $('#edMsg').textContent = `Attached ${PARTS[selPart].name}.`; buzz(15); updateEditorInfo();
+});
