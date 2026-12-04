@@ -9,7 +9,8 @@ let W = 5200, H = 5200, dpr = 1;
 const cells = new Map();
 let food = [], clouds = [], toxins = [], shots = [], fx = [];
 const bannerEl = document.querySelector('#banner');
-let bannerText = null;
+let bannerText = null, round = null;
+const roundEl = document.querySelector('#roundHud');
 const cam = { x: 2600, y: 2600, zoom: 0.3 };
 const specks = Array.from({ length: 220 }, () => ({ x: Math.random(), y: Math.random(), z: 0.2 + Math.random() * 0.6, r: Math.random() * 2 + 0.5 }));
 
@@ -36,18 +37,37 @@ let lastUi = 0;
 function onState(m) {
   W = m.width; H = m.height;
   const seen = new Set();
-  for (const [id, x, y, angle, mass, color, name, parts, hp, human, boost, hurt, shape, tier, shield, flags] of m.c) {
+  for (const [id, x, y, angle, mass, color, name, parts, hp, human, boost, hurt, shape, tier, shield, flags, look] of m.c) {
     seen.add(id);
     let c = cells.get(id);
     if (!c) { c = { id, rx: x, ry: y, rang: angle, rmass: mass, seed: Math.random() * 100 }; cells.set(id, c); }
-    Object.assign(c, { tx: x, ty: y, tang: angle, tmass: mass, color, name, parts, hp, human, boost, hurt, shape, tier, shield, follower: flags & 1, boss: flags & 2, poison: flags & 4, frenzy: flags & 8, bot: !human && !(flags & 1) });
+    Object.assign(c, { tx: x, ty: y, tang: angle, tmass: mass, color, name, parts, hp, human, boost, hurt, shape, tier, shield, look: look || null, follower: flags & 1, boss: flags & 2, poison: flags & 4, frenzy: flags & 8, bot: !human && !(flags & 1) });
   }
   for (const id of cells.keys()) if (!seen.has(id)) cells.delete(id);
   if (m.f) food = m.f;
+  round = m.round; renderRound(m.round);
   clouds = m.cl; toxins = m.tx; shots = m.sh || [];
   if (m.banner !== bannerText) { bannerText = m.banner; bannerEl.textContent = m.banner || ''; bannerEl.classList.toggle('on', !!m.banner); if (m.banner) blip(330, 0.5, 'triangle', 0.06, 200); }
   for (const e of m.e) effect(e);
   if (performance.now() - lastUi > 250) { lastUi = performance.now(); ui(m); }
+}
+
+let lastMode = null;
+function renderRound(r) {
+  if (!r) return;
+  if (r.mode !== lastMode) {
+    if (r.mode === 'over' && r.winner) { for (let i = 0; i < 160; i++) { const a = Math.random() * 6.28, s = 200 + Math.random() * 700; fx.push({ x: cam.x, y: cam.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 2.5, max: 2.5, color: i % 2 ? r.winner.color : '#f5e681', r: 6 + Math.random() * 8 }); } [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.3, 'triangle', 0.08), i * 150)); }
+    if (r.mode === 'round') blip(392, 0.6, 'sawtooth', 0.05, 200);
+    lastMode = r.mode;
+  }
+  const mm = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  let text = '';
+  if (r.mode === 'free') text = 'FREE SWIM · 2 players start a species war';
+  else if (r.mode === 'countdown') text = `SPECIES WAR IN ${r.countdown}`;
+  else if (r.mode === 'round') text = `ROUND ${r.n} · ${r.species.filter((s) => s.alive).length} species left · ${mm(r.t)}${r.t > 240 ? ' · ☣ TIDE RISING' : ''}`;
+  else text = r.winner ? `ROUND ${r.n} WINNER: ${r.winner.name}` : `ROUND ${r.n}: NO SURVIVORS`;
+  roundEl.textContent = text;
+  roundEl.style.borderColor = r.mode === 'over' && r.winner ? r.winner.color : '';
 }
 
 function ui(m) {
@@ -59,7 +79,7 @@ function ui(m) {
     const row = document.createElement('div'); row.className = 'player-row' + (p.alive ? '' : ' dead');
     const dot = document.createElement('i'); dot.style.background = p.color; dot.style.color = p.color;
     const text = document.createElement('div'), name = document.createElement('strong'), detail = document.createElement('small'), score = document.createElement('em');
-    name.textContent = p.name; detail.textContent = p.alive ? `${TIERS[p.tier].name} · ${p.kills} eaten${p.brood ? ` · brood ${p.brood}` : ''}${p.muts ? ` · ${p.muts} mut.` : ''}` : 'Designing or respawning…'; score.textContent = p.alive ? p.mass : '–';
+    name.textContent = p.name; detail.textContent = p.extinct ? 'Extinct' : p.waiting ? 'Waiting for next round' : p.alive ? `${TIERS[p.tier].name} · ${p.kills} eaten${p.brood ? ` · brood ${p.brood}` : ''}${p.muts ? ` · ${p.muts} mut.` : ''}` : 'Designing or respawning…'; score.textContent = (p.wins ? `${p.wins}🏆 ` : '') + (p.alive ? p.mass : '–');
     text.append(name, detail); row.append(dot, text, score); list.append(row);
   }
   const lb = document.querySelector('#leaders'); lb.replaceChildren();
@@ -137,6 +157,12 @@ function frame(now) {
   for (let y = 0; y <= H; y += 260) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
   ctx.strokeStyle = 'rgba(182,239,173,.45)'; ctx.lineWidth = 6 / z; ctx.strokeRect(0, 0, W, H);
 
+  if (round && round.zone && round.zone[2] < Math.hypot(W, H) / 2) {
+    const [zx, zy, zr] = round.zone;
+    ctx.save(); ctx.beginPath(); ctx.rect(-W, -H, W * 3, H * 3); ctx.arc(zx, zy, zr, 0, 6.28, true);
+    ctx.fillStyle = `rgba(120,200,60,${0.16 + 0.05 * Math.sin(t * 3)})`; ctx.fill('evenodd'); ctx.restore();
+    ctx.strokeStyle = '#9be36b'; ctx.lineWidth = 8 / z; ctx.setLineDash([30 / z, 20 / z]); ctx.beginPath(); ctx.arc(zx, zy, zr, 0, 6.28); ctx.stroke(); ctx.setLineDash([]);
+  }
   ctx.fillStyle = 'rgba(155,227,107,.18)';
   for (const [x, y, r] of toxins) { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.28); ctx.fill(); }
   for (const [x, y, r, life] of clouds) {

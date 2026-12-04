@@ -18,6 +18,29 @@ If the computer asks whether Node.js may accept network connections, allow it on
 
 ## How to play
 
+### Species war
+
+With one player the pond is a free swim. As soon as two or more players have dived in, a **species war** starts after a 10 second countdown:
+
+- Everyone starts the round as a small Speck spread around the middle of the pond, with fresh DNA and upgrades.
+- **There are no respawns.** When your leader cell dies, your biggest brood follower takes over. So hatching a brood is how you buy extra lives.
+- When your last cell dies, your species is **extinct** and you watch the rest of the round on the big screen.
+- **The last species alive wins the round.** Wins are counted next to each name.
+- After four minutes a **toxic tide** starts closing in from the edges. It hurts more and more the longer the round goes, and you can't heal or hatch inside it, so every round ends.
+- People who join during a round wait and jump in at the next one.
+
+### Look editor
+
+The phone editor has three tabs:
+
+- **Look:** drag the dots around the body to sculpt it, or start from a preset (Round, Long, Wide, Arrow, Bean, Star). Pick a main color (or fine-tune it with the rainbow slider), a pattern (Spots, Stripes, Rings, Speckles, Two-tone) and its second color, and 1 to 3 eyes in three sizes.
+- **Parts:** pick a diet, then tap a part and tap the body to attach it. Drag a part to move it around the body, or tap it to remove it.
+- **Upgrades:** spend DNA on stackable upgrades.
+
+Your brood copies your look, so a whole species shares one style on the big screen.
+
+### Growing and fighting
+
 - **Swim** with the joystick on the left half of your phone. **Boost** with the big button: you go much faster, but you shed mass behind you as food that others can eat.
 - **Eat** to grow. A *Sieve Mouth* eats green algae. A *Fang Mouth* eats red meat and can **swallow any cell that is clearly smaller than you** (about 20% smaller). Having both makes you an omnivore that gets a bit less from each bite.
 - **Fight.** Thorns hurt whatever they ram. Fangs bite whatever is in front of them. When a cell bursts it scatters meat everywhere.

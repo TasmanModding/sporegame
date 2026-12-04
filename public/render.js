@@ -7,6 +7,15 @@ export function shade(hex, f) {
   return `rgb(${r | 0},${g | 0},${b | 0})`;
 }
 
+// A sculpted body is 8 radius multipliers around the cell (index 0 = front), smoothly blended.
+export function bodyScale(c, a) {
+  const b = c.look && c.look.body;
+  if (!b) return shapeScale(c.shape, a);
+  const n = b.length, t = ((a / (Math.PI * 2)) % 1 + 1) % 1 * n, i = Math.floor(t) % n, f = t - Math.floor(t);
+  const k = (1 - Math.cos(f * Math.PI)) / 2;
+  return b[i] * (1 - k) + b[(i + 1) % n] * k;
+}
+
 export function shapeScale(shape, a) {
   if (shape === 1) return 1 + 0.18 * Math.cos(a * 2);                          // oval
   if (shape === 2) return 1 + 0.1 * Math.cos(a * 3);                           // lobed
@@ -14,19 +23,19 @@ export function shapeScale(shape, a) {
   return 1;
 }
 
-function bodyPath(ctx, r, shape, t, seed) {
+function bodyPath(ctx, r, c, t, seed) {
   ctx.beginPath();
   for (let i = 0; i <= 48; i++) {
     const a = (i / 48) * Math.PI * 2;
-    const rr = r * shapeScale(shape, a) * (1 + 0.04 * Math.sin(a * 5 + t * 3 + seed) + 0.03 * Math.sin(a * 3 - t * 2 + seed));
+    const rr = r * bodyScale(c, a) * (1 + 0.04 * Math.sin(a * 5 + t * 3 + seed) + 0.03 * Math.sin(a * 3 - t * 2 + seed));
     i ? ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
   }
   ctx.closePath();
 }
 
-export function drawPart(ctx, type, a, r, t, shape = 0) {
+export function drawPart(ctx, type, a, r, t, c = {}) {
   const col = PART_COLORS[type] || '#fff';
-  ctx.save(); ctx.rotate(a); ctx.translate(r * 0.95 * shapeScale(shape, a), 0);
+  ctx.save(); ctx.rotate(a); ctx.translate(r * 0.95 * bodyScale(c, a), 0);
   ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, r * 0.06); ctx.lineCap = 'round';
   const s = Math.max(5, r * 0.32);
   switch (type) {
@@ -47,6 +56,18 @@ export function drawPart(ctx, type, a, r, t, shape = 0) {
   ctx.restore();
 }
 
+// patterns are drawn clipped inside the body, in the second color
+export const PATTERNS = ['Plain', 'Spots', 'Stripes', 'Rings', 'Speckles', 'Two-tone'];
+function drawPattern(ctx, kind, col, r) {
+  ctx.fillStyle = col; ctx.strokeStyle = col; ctx.globalAlpha = 0.55;
+  if (kind === 1) { for (const [x, y, s] of [[0.1, -0.45, 0.16], [-0.45, 0.35, 0.2], [0.25, 0.5, 0.12], [-0.6, -0.3, 0.13], [0.55, 0.05, 0.1], [-0.1, 0.05, 0.09]]) { ctx.beginPath(); ctx.arc(x * r, y * r, s * r, 0, 6.28); ctx.fill(); } }
+  else if (kind === 2) { ctx.lineWidth = r * 0.13; for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(i * r * 0.32, -r * 1.5); ctx.quadraticCurveTo(i * r * 0.32 + r * 0.15, 0, i * r * 0.32, r * 1.5); ctx.stroke(); } }
+  else if (kind === 3) { ctx.lineWidth = r * 0.09; for (const k of [0.45, 0.75, 1.05]) { ctx.beginPath(); ctx.arc(-r * 0.1, 0, r * k, 0, 6.28); ctx.stroke(); } }
+  else if (kind === 4) { for (let i = 0; i < 26; i++) { const a = i * 2.39996, d = Math.sqrt(i / 26) * r * 1.1; ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d, r * 0.045, 0, 6.28); ctx.fill(); } }
+  else if (kind === 5) { ctx.beginPath(); ctx.rect(-r * 2, 0, r * 4, r * 2); ctx.fill(); }
+  ctx.globalAlpha = 1;
+}
+
 const BEHIND = new Set(['whip', 'vacuole', 'feeler']);
 
 // c: { x, y, angle, mass, color, parts:[[type,a]], shape, seed, hurt, boost, human, shield }
@@ -54,23 +75,29 @@ export function drawCell(ctx, c, t, radius = radiusFor(c.mass)) {
   const r = radius;
   ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.angle);
   if (c.human) { ctx.shadowColor = c.color; ctx.shadowBlur = 25; }
-  for (const [type, a] of c.parts) if (BEHIND.has(type)) drawPart(ctx, type, a, r, t + c.seed, c.shape);
+  for (const [type, a] of c.parts) if (BEHIND.has(type)) drawPart(ctx, type, a, r, t + c.seed, c);
   ctx.shadowBlur = 0;
-  bodyPath(ctx, r, c.shape, t, c.seed);
+  bodyPath(ctx, r, c, t, c.seed);
   const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r * 1.2);
   g.addColorStop(0, shade(c.color, 0.45)); g.addColorStop(0.7, c.color); g.addColorStop(1, shade(c.color, -0.35));
   ctx.fillStyle = c.hurt ? '#ff9b9b' : g; ctx.globalAlpha = c.bot ? 0.75 : 0.92; ctx.fill(); ctx.globalAlpha = 1;
+  const look = c.look || {};
+  if (look.pattern) { ctx.save(); ctx.clip(); drawPattern(ctx, look.pattern, look.color2 || '#102e36', r); ctx.restore(); bodyPath(ctx, r, c, t, c.seed); }
   ctx.lineWidth = Math.max(2, r * 0.08); ctx.strokeStyle = shade(c.color, 0.6); ctx.stroke();
   ctx.fillStyle = shade(c.color, -0.45); ctx.globalAlpha = 0.55;
   ctx.beginPath(); ctx.ellipse(-r * 0.18, r * 0.08, r * 0.3, r * 0.36, -0.5, 0, 6.28); ctx.fill();
   ctx.globalAlpha = 0.35;
   for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(Math.cos(i * 1.7 + c.seed) * r * 0.5, Math.sin(i * 2.3 + c.seed) * r * 0.5, r * 0.08, 0, 6.28); ctx.fill(); }
   ctx.globalAlpha = 1;
-  for (const s of [-1, 1]) {
-    ctx.fillStyle = '#e8f9eb'; ctx.beginPath(); ctx.arc(r * 0.45, s * r * 0.27, r * 0.17, 0, 6.28); ctx.fill();
-    ctx.fillStyle = '#102e36'; ctx.beginPath(); ctx.arc(r * 0.51, s * r * 0.27, r * 0.08, 0, 6.28); ctx.fill();
+  const eyes = look.eyes || 2, es = [0.13, 0.17, 0.22][look.eyeSize ?? 1];
+  const spots = eyes === 1 ? [0] : eyes === 2 ? [-1, 1] : [-1.3, 0, 1.3];
+  const ex = r * 0.45 * bodyScale(c, 0);
+  for (const s of spots) {
+    const y = s * r * 0.27;
+    ctx.fillStyle = '#e8f9eb'; ctx.beginPath(); ctx.arc(ex, y, r * es, 0, 6.28); ctx.fill();
+    ctx.fillStyle = '#102e36'; ctx.beginPath(); ctx.arc(ex + r * es * 0.35, y, r * es * 0.48, 0, 6.28); ctx.fill();
   }
-  for (const [type, a] of c.parts) if (!BEHIND.has(type)) drawPart(ctx, type, a, r, t + c.seed, c.shape);
+  for (const [type, a] of c.parts) if (!BEHIND.has(type)) drawPart(ctx, type, a, r, t + c.seed, c);
   if (c.boost) { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, r * 1.25, 2.4, 3.9); ctx.stroke(); }
   if (c.poison) { ctx.fillStyle = 'rgba(155,227,107,.35)'; ctx.beginPath(); ctx.arc(0, 0, r * 1.1, 0, 6.28); ctx.fill(); }
   if (c.boss) { ctx.strokeStyle = 'rgba(255,121,156,.5)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, r * 1.15 + Math.sin(t * 3) * 4, 0, 6.28); ctx.stroke(); }

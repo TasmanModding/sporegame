@@ -6,14 +6,22 @@
 
 <section id="editor" class="screen">
   <div class="ed-top"><input id="name" maxlength="16" placeholder="Name your microbe" autocomplete="nickname"><div id="dnaBox" class="dna">🧬 0</div></div>
-  <div class="tabs"><button type="button" class="tab sel" data-tab="body">Body &amp; parts</button><button type="button" class="tab" data-tab="upg">Upgrades</button></div>
-  <div id="upgPanel" class="upg-panel" hidden><p class="micro">Upgrades stay with you when you die, but each one only works up to your stage (Speck uses level 1, Wisp level 2, and so on).</p><div id="upgList"></div></div>
-  <div class="row" id="colors"></div>
-  <div class="row" id="shapes"></div>
-  <div class="row" id="diet"><span class="lbl">Diet</span><button type="button" class="chip" data-diet="grazer">Grazer</button><button type="button" class="chip" data-diet="hunter">Hunter</button><button type="button" class="chip" data-diet="omni">Omnivore</button></div>
-  <div id="previewWrap"><canvas id="preview" aria-label="Your cell. Tap to attach or remove parts."></canvas><div id="slots" class="slots"></div></div>
-  <div id="edMsg" class="ed-msg">Pick a part below, then tap your cell to attach it. Tap a part on the cell to remove it.</div>
-  <div id="palette"></div>
+  <div class="tabs"><button type="button" class="tab sel" data-tab="look">Look</button><button type="button" class="tab" data-tab="parts">Parts</button><button type="button" class="tab" data-tab="upg">Upgrades</button></div>
+  <div id="previewWrap"><canvas id="preview" aria-label="Your microbe"></canvas><div id="slots" class="slots"></div></div>
+  <div id="edMsg" class="ed-msg"></div>
+  <div id="lookPanel" class="panel-scroll">
+    <div class="row"><span class="lbl">Body</span><span id="presets"></span></div>
+    <div class="row"><span class="lbl">Color</span><span id="colors"></span></div>
+    <input type="range" id="hue" min="0" max="359" aria-label="Fine-tune main color">
+    <div class="row"><span class="lbl">Pattern</span><span id="patterns"></span></div>
+    <div class="row"><span class="lbl">2nd color</span><span id="colors2"></span></div>
+    <div class="row"><span class="lbl">Eyes</span><span id="eyes"></span><span id="eyeSize"></span></div>
+  </div>
+  <div id="partsPanel" class="panel-scroll" hidden>
+    <div class="row" id="diet"><span class="lbl">Diet</span><button type="button" class="chip" data-diet="grazer">Grazer</button><button type="button" class="chip" data-diet="hunter">Hunter</button><button type="button" class="chip" data-diet="omni">Omnivore</button></div>
+    <div id="palette"></div>
+  </div>
+  <div id="upgPanel" class="panel-scroll" hidden><p class="micro">Upgrades stay with you when you die, but each one only works up to your stage (Speck uses level 1, Wisp level 2, and so on).</p><div id="upgList"></div></div>
   <div class="ed-bottom"><button class="quiet" id="edCancel" type="button">Back</button><button class="primary" id="edGo" type="button">Dive in</button></div>
 </section>
 
@@ -24,6 +32,7 @@
     <button class="evolve" id="evolveBtn" type="button">🧬 <span id="hDna">0</span><small>EVOLVE</small></button>
   </div>
   <div class="hp"><div id="hpfill"></div></div>
+  <div id="roundInfo" class="round-info"></div>
   <div class="brood" id="broodRow">
     <button type="button" id="hatch" class="hatch">🐣 Hatch</button>
     <div class="modes" id="modes"><button type="button" data-mode="guard" class="chip">Guard</button><button type="button" data-mode="hunt" class="chip">Hunt</button><button type="button" data-mode="forage" class="chip">Forage</button></div>

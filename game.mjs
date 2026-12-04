@@ -20,13 +20,22 @@ export function design(value = {}) {
   if (Array.isArray(value.parts)) for (const p of value.parts.slice(0, 8)) {
     if (p && Object.hasOwn(PARTS, p.type) && Number.isFinite(p.a)) parts.push({ type: p.type, a: clamp(p.a, -Math.PI, Math.PI) });
   }
+  const hex = (v, d) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d);
+  const body = Array.isArray(value.body) && value.body.length === BODY_POINTS ? value.body.map((v) => +clamp(Number(v) || 1, 0.7, 1.4).toFixed(2)) : null;
   return {
     name: String(value.name || 'Little cell').replace(/[\x00-\x1f<>]/g, '').trim().slice(0, 16) || 'Little cell',
-    color: COLORS.includes(value.color) ? value.color : COLORS[0],
+    color: hex(value.color, COLORS[0]),
+    color2: hex(value.color2, '#102e36'),
+    pattern: clamp(Math.floor(Number(value.pattern) || 0), 0, 5),
+    eyes: clamp(Math.floor(Number(value.eyes) || 2), 1, 3),
+    eyeSize: clamp(Math.floor(Number(value.eyeSize) || 1), 0, 2),
     shape: clamp(Math.floor(Number(value.shape) || 0), 0, 3),
+    body,
     parts,
   };
 }
+export const BODY_POINTS = 8;
+const lookOf = (d) => ({ color2: d.color2, pattern: d.pattern, eyes: d.eyes, eyeSize: d.eyeSize, body: d.body });
 export const designCost = (parts) => parts.reduce((s, p) => s + PARTS[p.type].cost, 0);
 const countParts = (c, type) => c.parts.reduce((n, p) => n + (p.type === type), 0);
 
@@ -39,6 +48,7 @@ export class Game {
     this.cells = [];            // every living cell: players, brood, wild microbes, decoy buds and apex beasts
     this.food = []; this.clouds = []; this.toxins = []; this.shots = []; this.events = [];
     this.nextId = 1; this.time = 0; this.now = Date.now(); this.autoBots = bots > 0;
+    this.mode = 'free'; this.zone = null; this.round = 0; this.winner = null;
     this.banner = null; this.nextEvent = events && bots > 0 ? rnd(45, 70) : Infinity;
     for (let i = 0; i < bots; i++) this.spawnBot();
     if (this.autoBots) { for (let i = 0; i < PLANT_TARGET; i++) this.spawnFood('plant'); for (let i = 0; i < MEAT_TARGET; i++) this.spawnFood('meat'); }
@@ -46,12 +56,13 @@ export class Game {
 
   // ---------- spawning ----------
   spawnFood(kind, x, y, v) {
+    if (x === undefined && this.zone && this.zone.r < WIDTH / 2) { const a = rnd(0, Math.PI * 2), d = Math.sqrt(Math.random()) * this.zone.r; x = this.zone.x + Math.cos(a) * d; y = this.zone.y + Math.sin(a) * d; }
     const f = { id: this.nextId++, kind, x: clamp(x ?? rnd(40, WIDTH - 40), 5, WIDTH - 5), y: clamp(y ?? rnd(40, HEIGHT - 40), 5, HEIGHT - 5), v: v ?? rnd(0.8, 1.6), vx: 0, vy: 0 };
     this.food.push(f); return f;
   }
   makeCell(o) {
     const c = {
-      id: this.nextId++, name: o.name ?? 'cell', color: o.color || COLORS[0], shape: o.shape ?? 0,
+      id: this.nextId++, name: o.name ?? 'cell', color: o.color || COLORS[0], shape: o.shape ?? 0, look: o.look || null,
       bot: !!o.bot, bud: !!o.bud, follower: !!o.follower, boss: !!o.boss, playerToken: o.playerToken || null,
       team: o.team || null, owner: o.owner || null, life: o.life || 0, muts: new Set(o.muts || []),
       x: clamp(o.x ?? rnd(200, WIDTH - 200), 30, WIDTH - 30), y: clamp(o.y ?? rnd(200, HEIGHT - 200), 30, HEIGHT - 30), vx: 0, vy: 0, angle: rnd(0, Math.PI * 2),
@@ -112,19 +123,23 @@ export class Game {
     const d = design(value);
     const fits = d.parts.length && d.parts.length <= TIERS[0].slots && d.parts.every((p) => PARTS[p.type].tier === 0) && designCost(d.parts) <= START_DNA;
     if (!fits) d.parts = [{ type: 'sieve', a: 0 }];
+    // every species should be easy to tell apart on the big screen
+    const taken = new Set([...this.players.values()].map((q) => q.design.color));
+    if (taken.has(d.color)) d.color = COLORS.find((c) => !taken.has(c)) || d.color;
     const p = { id: randomUUID(), token: randomUUID(), dna: START_DNA - designCost(d.parts), design: d, cell: null, deadUntil: 0, lastSeen: now, lastInput: now, best: 0, notices: [], broodMode: 'guard', offer: null, levels: Object.fromEntries(Object.keys(UPGRADES).map((k) => [k, 0])) };
     this.players.set(p.token, p);
     return p;
   }
   leave(p) { if (p.cell) { this.orphanBrood(p.cell); p.cell.dead = true; } p.cell = null; this.players.delete(p.token); }
-  spawn(p, now = Date.now()) {
+  spawn(p, now = Date.now(), pos = null) {
     if (p.cell || now < p.deadUntil) return false;
+    if ((this.mode === 'round' || this.mode === 'over') && (!p.inRound || p.extinct)) return false;
     // you start small again, so parts from bigger stages come off and half their DNA comes back
     const keep = p.design.parts.filter((q) => PARTS[q.type].tier === 0).slice(0, TIERS[0].slots);
     p.dna += Math.floor((designCost(p.design.parts) - designCost(keep)) / 2);
     p.design.parts = keep; p.offer = null;
-    p.cell = this.makeCell({ ...p.design, ...this.farSpot(), playerToken: p.token, team: p.id, mass: START_MASS, levels: p.levels });
-    p.cell.shield = 3; p.maxTier = 0;
+    p.cell = this.makeCell({ ...p.design, look: lookOf(p.design), ...(pos || this.farSpot()), playerToken: p.token, team: p.id, mass: START_MASS, levels: p.levels });
+    p.cell.shield = 3; p.maxTier = 0; p.ready = true;
     p.lastInput = now;
     return true;
   }
@@ -145,9 +160,9 @@ export class Game {
     if (price > p.dna) throw new Error(`You need ${price} DNA.`);
     p.dna -= price; p.design = d;
     if (c) {
-      Object.assign(c, { name: d.name, color: d.color, shape: d.shape, parts: d.parts.map((q) => ({ ...q })) });
+      Object.assign(c, { name: d.name, color: d.color, shape: d.shape, look: lookOf(d), parts: d.parts.map((q) => ({ ...q })) });
       const frac = c.hp / c.maxHp; this.recompute(c); c.hp = frac * c.maxHp;
-      for (const f of this.broodOf(c)) { f.color = d.color; f.shape = d.shape; }
+      for (const f of this.broodOf(c)) { f.color = d.color; f.shape = d.shape; f.look = lookOf(d); }
       this.events.push({ k: 'evolve', x: c.x, y: c.y });
     }
     return p;
@@ -191,6 +206,7 @@ export class Game {
     const c = p.cell; if (!c) throw new Error('Swim first.');
     const cap = this.broodCap(c), have = this.broodOf(c).length, cost = this.broodCost(c);
     if (cap === 0) throw new Error(`Grow to ${TIERS[1].name} to raise a brood.`);
+    if (c.inTide) throw new Error('You cannot hatch inside the toxic tide.');
     if (have >= cap) throw new Error(`Your brood is full (${cap}). Grow or add a Brood Chamber for more.`);
     if (p.dna < cost) throw new Error(`Hatching needs ${cost} DNA.`);
     p.dna -= cost;
@@ -199,7 +215,7 @@ export class Game {
     const parts = c.parts.filter((q) => ['sieve', 'fang', 'thorn', 'whip', 'plate'].includes(q.type)).slice(0, 3);
     if (!parts.some((q) => PARTS[q.type].kind === 'mouth')) parts.unshift({ type: c.eatsMeat ? 'fang' : 'sieve', a: 0 });
     const a = rnd(0, Math.PI * 2), r = radiusFor(c.mass);
-    const f = this.makeCell({ follower: true, owner: c.id, team: c.team, name: '', color: c.color, shape: c.shape, mass, parts, x: c.x + Math.cos(a) * r * 1.6, y: c.y + Math.sin(a) * r * 1.6 });
+    const f = this.makeCell({ follower: true, owner: c.id, team: c.team, name: '', color: c.color, shape: c.shape, look: c.look, mass, parts, x: c.x + Math.cos(a) * r * 1.6, y: c.y + Math.sin(a) * r * 1.6 });
     f.shield = 1.5;
     this.events.push({ k: 'hatch', x: f.x, y: f.y, color: c.color });
     return f;
@@ -207,7 +223,7 @@ export class Game {
   setBroodMode(p, mode) { if (BROOD_MODES.includes(mode)) p.broodMode = mode; return p.broodMode; }
   // a leader died or left: its brood go wild
   orphanBrood(c) {
-    for (const f of this.cells) if (f.follower && f.owner === c.id) Object.assign(f, { follower: false, bot: true, team: null, owner: null, color: '#8aa9ad', name: 'Feral' });
+    for (const f of this.cells) if (f.follower && f.owner === c.id) Object.assign(f, { follower: false, bot: true, team: null, owner: null, color: '#8aa9ad', look: null, name: 'Feral' });
   }
 
   useAbility(c, a) {
@@ -269,13 +285,39 @@ export class Game {
     if (killer && !killer.dead && !c.bud) { killer.kills++; killer.score += Math.round(c.mass); }
     if (c.boss) this.rewardApex(c, killer);
     if (c.playerToken) {
-      this.orphanBrood(c);
       const p = this.players.get(c.playerToken);
+      if (p && p.cell === c && this.mode === 'round' && this.promote(p, c)) return;
+      this.orphanBrood(c);
+      if (p && p.cell === c && this.mode === 'round') {
+        p.cell = null; p.offer = null; p.extinct = true; p.best = Math.max(p.best, Math.round(c.score));
+        p.notices.push({ t: 'extinct', by: killer ? killer.name || 'a brood' : null, left: this.speciesAlive().length });
+        this.setBanner(`${p.design.name}'s species has gone extinct!`, 4);
+        return;
+      }
       if (p && p.cell === c) {
         p.cell = null; p.offer = null; p.deadUntil = this.now + RESPAWN_MS; p.best = Math.max(p.best, Math.round(c.score));
         p.notices.push({ t: 'died', by: killer ? killer.name || 'a brood' : null, score: Math.round(c.score), mass: Math.round(c.mass) });
       }
     }
+  }
+  // the biggest surviving brood member becomes the new leader of the species
+  promote(p, old) {
+    const brood = this.broodOf(old).sort((a, b) => b.mass - a.mass);
+    if (!brood.length) return false;
+    const n = brood[0];
+    Object.assign(n, { follower: false, owner: null, playerToken: p.token, name: p.design.name, levels: p.levels, muts: new Set(old.muts), shield: 2, kills: old.kills, score: old.score * 0.5 });
+    n.parts = old.parts.map((q) => ({ ...q })); n.tier = tierFor(n.mass);
+    // parts the new body is too small for come off, refunding half
+    const ok = n.parts.filter((q) => PARTS[q.type].tier <= n.tier).slice(0, TIERS[n.tier].slots);
+    p.dna += Math.floor((designCost(n.parts) - designCost(ok)) / 2);
+    n.parts = ok; p.design.parts = ok.map((q) => ({ ...q }));
+    if (!n.parts.some((q) => PARTS[q.type].kind === 'mouth')) { n.parts.unshift({ type: old.eatsMeat ? 'fang' : 'sieve', a: 0 }); p.design.parts = n.parts.map((q) => ({ ...q })); }
+    this.recompute(n); n.hp = n.maxHp;
+    for (const f of brood.slice(1)) f.owner = n.id;
+    p.cell = n; p.offer = null; p.maxTier = n.tier;
+    p.notices.push({ t: 'promoted', left: brood.length - 1 });
+    this.events.push({ k: 'evolve', x: n.x, y: n.y });
+    return true;
   }
   rewardApex(c, killer) {
     // everyone who helped bring it down shares a big DNA prize, by how much damage they did
@@ -326,6 +368,58 @@ export class Game {
     if (total && def.muts.has('barbed') && !att.dead) this.damage(att, total * 0.3, def);
   }
 
+  // ---------- species war rounds ----------
+  // Free swim until two players are in. Then rounds: no respawns, brood are extra lives,
+  // and the last species alive wins. After a few minutes a toxic tide closes in so rounds always end.
+  roundPlayers() { return [...this.players.values()].filter((p) => p.ready); }
+  speciesAlive() { return this.roundPlayers().filter((p) => p.inRound && !p.extinct); }
+  startRound() {
+    this.mode = 'round'; this.roundT = 0; this.round = (this.round || 0) + 1;
+    this.zone = { x: WIDTH / 2, y: HEIGHT / 2, r: Math.hypot(WIDTH, HEIGHT) / 2 };
+    for (const c of this.cells) if (c.boss || c.playerToken || c.follower || c.bud) c.dead = true;
+    this.cells = this.cells.filter((c) => !c.dead);
+    const ps = this.roundPlayers();
+    ps.forEach((p, i) => {
+      p.cell = null; p.deadUntil = 0; p.offer = null; p.extinct = false; p.inRound = true;
+      p.dna = START_DNA + 6; for (const k in p.levels) p.levels[k] = 0;
+      const a = (i / ps.length) * Math.PI * 2, R = Math.min(1700, 450 + 220 * ps.length);
+      this.spawn(p, this.now, { x: WIDTH / 2 + Math.cos(a) * R, y: HEIGHT / 2 + Math.sin(a) * R });
+      p.notices.push({ t: 'roundStart', round: this.round });
+    });
+    this.setBanner(`Round ${this.round}: last species standing wins! Brood are extra lives.`, 6);
+  }
+  updateRound(dt) {
+    const ready = this.roundPlayers().length;
+    if (this.mode === 'free') {
+      if (ready >= 2) { this.mode = 'countdown'; this.countdown = 10; this.setBanner('Species war begins in 10 seconds…', 3); }
+    } else if (this.mode === 'countdown') {
+      if (ready < 2) { this.mode = 'free'; this.setBanner('Waiting for another player…', 3); return; }
+      if ((this.countdown -= dt) <= 0) this.startRound();
+    } else if (this.mode === 'round') {
+      this.roundT += dt;
+      // the tide starts closing in after 4 minutes and reaches its smallest at 7
+      const t = clamp((this.roundT - 240) / 180, 0, 1), full = Math.hypot(WIDTH, HEIGHT) / 2;
+      this.zone.r = full - (full - 550) * t;
+      if (this.roundT > 240 && !this.tideWarned) { this.tideWarned = true; this.setBanner('The toxic tide is rising! Get to the middle of the pond.', 5); }
+      const alive = this.speciesAlive();
+      if (alive.length <= 1) {
+        const w = alive[0];
+        this.mode = 'over'; this.overT = 12; this.tideWarned = false;
+        if (w) { w.wins = (w.wins || 0) + 1; this.winner = { name: w.design.name, color: w.design.color }; this.setBanner(`🏆 ${w.design.name}'s species rules the pond!`, 12); }
+        else { this.winner = null; this.setBanner('Every species died out. Nobody wins this round!', 12); }
+        for (const p of this.roundPlayers()) p.notices.push({ t: 'roundOver', winner: w ? w.design.name : null, you: p === w });
+      }
+    } else if (this.mode === 'over') {
+      if ((this.overT -= dt) <= 0) {
+        this.winner = null;
+        for (const p of this.players.values()) { p.inRound = false; p.extinct = false; }
+        if (ready >= 2) { this.mode = 'countdown'; this.countdown = 8; }
+        else { this.mode = 'free'; for (const p of this.players.values()) p.deadUntil = 0; }
+        this.zone = null;
+      }
+    }
+  }
+
   // ---------- pond events ----------
   setBanner(text, secs = 5) { this.banner = { text, t: secs }; }
   runEvent(kind) {
@@ -359,6 +453,7 @@ export class Game {
       if (p.cell && now - p.lastInput > 350) p.cell.input = { x: 0, y: 0, boost: false };
     }
     if (this.banner && (this.banner.t -= dt) <= 0) this.banner = null;
+    this.updateRound(dt);
     if ((this.nextEvent -= dt) <= 0) { this.nextEvent = rnd(...EVENT_GAP); this.runEvent(); }
     if (this.autoBots) {
       const humans = this.cells.filter((c) => c.playerToken).length, bots = this.cells.filter((c) => c.bot && !c.boss).length;
@@ -387,6 +482,7 @@ export class Game {
       if (c.tier !== t0 && c.levels) this.recompute(c);
       for (const k in c.cd) c.cd[k] = Math.max(0, c.cd[k] - dt);
       c.hurt = Math.max(0, c.hurt - dt); c.shield = Math.max(0, c.shield - dt); c.frenzy = Math.max(0, c.frenzy - dt);
+      if (this.zone && !c.boss && Math.hypot(c.x - this.zone.x, c.y - this.zone.y) > this.zone.r) { c.inTide = true; const s0 = c.shield; c.shield = 0; this.damage(c, (6 + c.maxHp * 0.05) * (1 + Math.max(0, this.roundT - 420) / 20) * dt / c.armor, null, true); c.shield = s0; if (c.dead) continue; } else c.inTide = false;
       if (c.poison > 0) { c.poison -= dt; const by = c.poisonBy && !c.poisonBy.dead ? c.poisonBy : null; const s = c.shield; c.shield = 0; this.damage(c, 7 * dt / c.armor, by, true); c.shield = s; if (c.dead) continue; }
 
       const { x: ix, y: iy } = c.input, mag = Math.min(1, Math.hypot(ix, iy));
@@ -411,7 +507,7 @@ export class Game {
       }
       if (c.mass > 30 && !c.boss) c.mass -= (c.mass - 30) * DECAY * dt;
       this.updateMaxHp(c);
-      c.hp = Math.min(c.maxHp, c.hp + c.regen * dt);
+      if (!c.inTide) c.hp = Math.min(c.maxHp, c.hp + c.regen * dt);
 
       const reach = r + 4, mg = c.magnet;
       const gx0 = clamp(Math.floor((c.x - r - mg) / G), 0, gw - 1), gx1 = clamp(Math.floor((c.x + r + mg) / G), 0, gw - 1);
@@ -480,7 +576,7 @@ export class Game {
 
   broodThink(f, dt) {
     const lead = this.cells.find((o) => o.id === f.owner && !o.dead);
-    if (!lead) { Object.assign(f, { follower: false, bot: true, team: null, owner: null, color: '#8aa9ad', name: 'Feral' }); return; }
+    if (!lead) { Object.assign(f, { follower: false, bot: true, team: null, owner: null, color: '#8aa9ad', look: null, name: 'Feral' }); return; }
     const p = this.players.get(lead.playerToken), mode = p ? p.broodMode : 'guard';
     const lr = radiusFor(lead.mass), dl = Math.hypot(lead.x - f.x, lead.y - f.y);
     f.ai.t -= dt;
@@ -565,13 +661,15 @@ export class Game {
       t: 's', width: WIDTH, height: HEIGHT,
       c: this.cells.map((c) => [c.id, R(c.x), R(c.y), +c.angle.toFixed(2), +c.mass.toFixed(1), c.color, c.name, c.parts.map((p) => [p.type, +p.a.toFixed(2)]),
         +(c.hp / c.maxHp).toFixed(2), c.playerToken ? 1 : 0, c.boosting ? 1 : 0, c.hurt > 0 ? 1 : 0, c.shape, c.tier, c.shield > 0 ? 1 : 0,
-        (c.follower ? 1 : 0) | (c.boss ? 2 : 0) | (c.poison > 0 ? 4 : 0) | (c.frenzy > 0 ? 8 : 0)]),
+        (c.follower ? 1 : 0) | (c.boss ? 2 : 0) | (c.poison > 0 ? 4 : 0) | (c.frenzy > 0 ? 8 : 0), c.look || 0]),
       cl: this.clouds.map((c) => [R(c.x), R(c.y), R(c.r), +c.t.toFixed(1)]),
       tx: this.toxins.map((t) => [R(t.x), R(t.y), R(t.r)]),
       sh: this.shots.map((s) => [R(s.x), R(s.y), +Math.atan2(s.vy, s.vx).toFixed(2)]),
       e: this.events, banner: this.banner ? this.banner.text : null,
+      round: { mode: this.mode, n: this.round, t: Math.round(this.roundT || 0), countdown: Math.ceil(this.countdown || 0), zone: this.zone ? [R(this.zone.x), R(this.zone.y), R(this.zone.r)] : null, winner: this.winner,
+        species: this.mode === 'round' || this.mode === 'over' ? this.roundPlayers().filter((p) => p.inRound).map((p) => ({ name: p.design.name, color: p.design.color, alive: !p.extinct, members: p.cell ? 1 + this.broodOf(p.cell).length : 0 })) : [] },
       lb: this.cells.filter((c) => !c.bud && !c.follower).sort((a, b) => b.mass - a.mass).slice(0, 8).map((c) => [c.name, R(c.mass), c.playerToken ? 1 : 0, c.color]),
-      pl: [...this.players.values()].map((p) => ({ id: p.id, name: p.design.name, color: p.design.color, mass: p.cell ? R(p.cell.mass) : 0, tier: p.cell ? p.cell.tier : 0, alive: !!p.cell, best: p.best, kills: p.cell ? p.cell.kills : 0, brood: p.cell ? this.broodOf(p.cell).length : 0, muts: p.cell ? p.cell.muts.size : 0 })),
+      pl: [...this.players.values()].map((p) => ({ id: p.id, name: p.design.name, color: p.design.color, mass: p.cell ? R(p.cell.mass) : 0, tier: p.cell ? p.cell.tier : 0, alive: !!p.cell, best: p.best, kills: p.cell ? p.cell.kills : 0, brood: p.cell ? this.broodOf(p.cell).length : 0, muts: p.cell ? p.cell.muts.size : 0, wins: p.wins || 0, extinct: !!p.extinct, waiting: (this.mode === 'round' || this.mode === 'over') && !p.inRound })),
     };
     if (withFood) s.f = this.food.map((f) => [f.id, R(f.x), R(f.y), f.kind === 'plant' ? 0 : 1, +f.v.toFixed(1)]);
     return s;
@@ -586,6 +684,8 @@ export class Game {
       cd: c ? c.actives.map((a) => [a, +(c.cd[a] / PARTS[a].cd).toFixed(2)]) : [],
       rank: c ? ranked.indexOf(c) + 1 : 0, of: ranked.length, score: c ? Math.round(c.score) : 0, best: p.best,
       brood: c ? this.broodOf(c).length : 0, broodCap: c ? this.broodCap(c) : 0, broodCost: c ? this.broodCost(c) : BROOD_COST, broodMode: p.broodMode,
+      mode: this.mode, inRound: !!p.inRound, extinct: !!p.extinct, countdown: Math.ceil(this.countdown || 0), wins: p.wins || 0,
+      speciesLeft: this.speciesAlive().length, inTide: c ? !!c.inTide : false,
       muts: c ? [...c.muts] : [], offer: p.offer, levels: p.levels, levelCap: c ? c.tier + 1 : 1, poisoned: c ? c.poison > 0 : false,
     };
   }

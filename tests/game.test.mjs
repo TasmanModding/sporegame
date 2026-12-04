@@ -161,3 +161,36 @@ test('upgrades: cost rises per level, cap at five, and only count up to your sta
   assert.throws(() => g.upgrade(p, 'speed'), /fully/); assert.throws(() => g.upgrade(p, 'nope'), /Unknown/);
   p.dna = 0; assert.throws(() => g.upgrade(p, 'bite'), /DNA/);
 });
+
+test('species war: two players start a round, brood act as extra lives, last species standing wins', () => {
+  const g = quiet(), a = g.join({ name: 'Ana' }), b = g.join({ name: 'Bo' });
+  swim(g, a); swim(g, b);
+  g.tick(0.05, 0); assert.equal(g.mode, 'countdown');
+  for (let i = 0; i < 230; i++) g.tick(0.05, i * 50);
+  assert.equal(g.mode, 'round'); assert.ok(a.cell && b.cell && a.inRound && b.inRound);
+  // Ana grows and hatches one follower
+  g.gain(a.cell, TIERS[1].minMass); a.dna = 50; a.offer = null; const f = g.hatch(a);
+  g.kill(a.cell, b.cell);
+  assert.equal(a.cell, f, 'a follower takes over'); assert.equal(a.extinct, false); assert.equal(f.follower, false);
+  g.kill(b.cell, a.cell);
+  assert.equal(b.extinct, true); assert.equal(g.spawn(b, 1e9), false, 'no respawns during a round');
+  g.tick(0.05, 20000);
+  assert.equal(g.mode, 'over'); assert.equal(a.wins, 1); assert.match(g.banner.text, /Ana/);
+  for (let i = 0; i < 260; i++) g.tick(0.05, 30000 + i * 50);
+  assert.ok(['countdown', 'round'].includes(g.mode));
+});
+
+test('the toxic tide hurts cells outside the safe circle late in a round', () => {
+  const g = quiet(), a = g.join({}), b = g.join({}); swim(g, a); swim(g, b);
+  g.startRound(); g.roundT = 420; g.tick(0.05, 0);
+  const c = a.cell; c.shield = 0; c.x = 50; c.y = 50; const hp = c.hp;
+  g.tick(0.05, 50); assert.ok(c.hp < hp);
+});
+
+test('look: colors, pattern, eyes and sculpted body are kept and sanitized', () => {
+  const g = quiet(), p = g.join({ color: '#123ABC', color2: 'red', pattern: 9, eyes: 3, body: [1, 1.2, 9, 0.1, 1, 1, 1, 1] });
+  assert.equal(p.design.color, '#123abc'); assert.equal(p.design.color2, '#102e36'); assert.equal(p.design.pattern, 5);
+  assert.equal(p.design.eyes, 3); assert.deepEqual(p.design.body, [1, 1.2, 1.4, 0.7, 1, 1, 1, 1]);
+  const c = swim(g, p); assert.deepEqual(c.look.body, p.design.body);
+  assert.equal(g.join({ body: [1, 2] }).design.body, null);
+});
