@@ -21,9 +21,12 @@ If the computer asks whether Node.js may accept network connections, allow it on
 - **Swim** with the joystick on the left half of your phone. **Boost** with the big button: you go much faster, but you shed mass behind you as food that others can eat.
 - **Eat** to grow. A *Sieve Mouth* eats green algae. A *Fang Mouth* eats red meat and can **swallow any cell that is clearly smaller than you** (about 20% smaller). Having both makes you an omnivore that gets a bit less from each bite.
 - **Fight.** Thorns hurt whatever they ram. Fangs bite whatever is in front of them. When a cell bursts it scatters meat everywhere.
-- **Grow through five stages:** Speck, Wisp, Drifter, Lurker and Behemoth. Each stage gives you one more part slot and unlocks new parts. Big cells slowly burn mass and swim slower, so the top spot is always up for grabs.
+- **Grow through six stages:** Speck, Wisp, Drifter, Lurker, Behemoth and Colossus. Each stage gives you one more part slot and unlocks new parts. Big cells slowly burn mass and swim slower, so the top spot is always up for grabs.
 - **Evolve.** Eating earns DNA. Tap **EVOLVE** any time to open the editor and spend it. Your cell keeps drifting in the pond while you edit, so pick a quiet moment. Removing a part refunds half its cost.
 - **Respawn.** If you are eaten you come back after three seconds as a Speck. Parts from bigger stages come off, and you get half their DNA back.
+- **Raise a brood.** From the Wisp stage on, tap **Hatch** to spend DNA on a follower that copies your mouths and weapons and fights for you. You get one per stage after Speck, plus one per Brood Chamber. Switch them between **Guard** (stay close and defend you), **Hunt** (attack anything nearby they can handle) and **Forage** (gather food, which earns you DNA). If you die, your brood go feral.
+- **Mutate.** Each time you reach a new stage you choose one of two mutations, such as Thick Membrane, Venom or Pack Leader. They last until you die.
+- **Pond events** happen every minute or two: an algae bloom, meat rain, a swarm of tiny mites, or the **Abyssal Gulper**, a huge beast that everyone can gang up on. Everyone who hurt it shares a DNA prize based on how much damage they did.
 - Wild microbes fill the pond. The fewer players there are, the more wild ones appear.
 
 ### Parts
@@ -43,6 +46,9 @@ If the computer asks whether Node.js may accept network connections, allow it on
 | Zap Node ⚡ | Drifter | Button: electric pulse that hurts nearby cells |
 | Bile Duct | Lurker | Boosting leaves a toxic trail |
 | Budding Sac ⚡ | Lurker | Button: shed a decoy bud to escape hunters |
+| Brood Chamber | Wisp | One more brood follower, and they hatch bigger |
+| Barb Launcher ⚡ | Drifter | Button: fire a stinging barb straight ahead |
+| Frenzy Gland ⚡ | Lurker | Button: your brood go wild for 6 seconds |
 
 Where you attach a part matters. Mouths, fangs and thorns work in the direction they point, and the eyes mark the front.
 

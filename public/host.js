@@ -7,7 +7,9 @@ const mini = document.querySelector('#minimap'), mctx = mini.getContext('2d');
 const connection = document.querySelector('#connection');
 let W = 5200, H = 5200, dpr = 1;
 const cells = new Map();
-let food = [], clouds = [], toxins = [], fx = [];
+let food = [], clouds = [], toxins = [], shots = [], fx = [];
+const bannerEl = document.querySelector('#banner');
+let bannerText = null;
 const cam = { x: 2600, y: 2600, zoom: 0.3 };
 const specks = Array.from({ length: 220 }, () => ({ x: Math.random(), y: Math.random(), z: 0.2 + Math.random() * 0.6, r: Math.random() * 2 + 0.5 }));
 
@@ -34,15 +36,16 @@ let lastUi = 0;
 function onState(m) {
   W = m.width; H = m.height;
   const seen = new Set();
-  for (const [id, x, y, angle, mass, color, name, parts, hp, human, boost, hurt, shape, tier, shield] of m.c) {
+  for (const [id, x, y, angle, mass, color, name, parts, hp, human, boost, hurt, shape, tier, shield, flags] of m.c) {
     seen.add(id);
     let c = cells.get(id);
     if (!c) { c = { id, rx: x, ry: y, rang: angle, rmass: mass, seed: Math.random() * 100 }; cells.set(id, c); }
-    Object.assign(c, { tx: x, ty: y, tang: angle, tmass: mass, color, name, parts, hp, human, boost, hurt, shape, tier, shield, bot: !human });
+    Object.assign(c, { tx: x, ty: y, tang: angle, tmass: mass, color, name, parts, hp, human, boost, hurt, shape, tier, shield, follower: flags & 1, boss: flags & 2, poison: flags & 4, frenzy: flags & 8, bot: !human && !(flags & 1) });
   }
   for (const id of cells.keys()) if (!seen.has(id)) cells.delete(id);
   if (m.f) food = m.f;
-  clouds = m.cl; toxins = m.tx;
+  clouds = m.cl; toxins = m.tx; shots = m.sh || [];
+  if (m.banner !== bannerText) { bannerText = m.banner; bannerEl.textContent = m.banner || ''; bannerEl.classList.toggle('on', !!m.banner); if (m.banner) blip(330, 0.5, 'triangle', 0.06, 200); }
   for (const e of m.e) effect(e);
   if (performance.now() - lastUi > 250) { lastUi = performance.now(); ui(m); }
 }
@@ -56,7 +59,7 @@ function ui(m) {
     const row = document.createElement('div'); row.className = 'player-row' + (p.alive ? '' : ' dead');
     const dot = document.createElement('i'); dot.style.background = p.color; dot.style.color = p.color;
     const text = document.createElement('div'), name = document.createElement('strong'), detail = document.createElement('small'), score = document.createElement('em');
-    name.textContent = p.name; detail.textContent = p.alive ? `${TIERS[p.tier].name} · ${p.kills} eaten` : 'Designing or respawning…'; score.textContent = p.alive ? p.mass : '–';
+    name.textContent = p.name; detail.textContent = p.alive ? `${TIERS[p.tier].name} · ${p.kills} eaten${p.brood ? ` · brood ${p.brood}` : ''}${p.muts ? ` · ${p.muts} mut.` : ''}` : 'Designing or respawning…'; score.textContent = p.alive ? p.mass : '–';
     text.append(name, detail); row.append(dot, text, score); list.append(row);
   }
   const lb = document.querySelector('#leaders'); lb.replaceChildren();
@@ -86,6 +89,9 @@ function effect(e) {
     blip(e.k === 'eat' ? 220 : 160, 0.35, 'triangle', 0.08, -120);
   } else if (e.k === 'zap') { fx.push({ ring: true, x: e.x, y: e.y, r: e.r, t: 0.4, max: 0.4, color: '#fff36b' }); blip(880, 0.2, 'square', 0.04, -600); }
   else if (e.k === 'evolve') { fx.push({ ring: true, x: e.x, y: e.y, r: 160, t: 1, max: 1, color: '#b6efad' }); blip(523, 0.15, 'sine', 0.07); setTimeout(() => blip(784, 0.25, 'sine', 0.07), 120); }
+  else if (e.k === 'hatch') { fx.push({ ring: true, x: e.x, y: e.y, r: 60, t: 0.6, max: 0.6, color: e.color }); blip(660, 0.12, 'sine', 0.05, 300); }
+  else if (e.k === 'frenzy') { fx.push({ ring: true, x: e.x, y: e.y, r: e.r, t: 0.7, max: 0.7, color: '#ff5e8a' }); blip(200, 0.4, 'sawtooth', 0.05, 300); }
+  else if (e.k === 'hit') { for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28; fx.push({ x: e.x, y: e.y, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, t: 0.3, max: 0.3, color: '#e0e0ff', r: 2 }); } blip(1200, 0.05, 'square', 0.02); }
   else if (e.k === 'jet') {
     for (let i = 0; i < 14; i++) { const a = e.a + Math.PI + (Math.random() - 0.5) * 0.8, s = 150 + Math.random() * 200; fx.push({ x: e.x, y: e.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0.5, max: 0.5, color: '#ff9f43', r: 3 }); }
     blip(300, 0.15, 'sawtooth', 0.03, 200);
@@ -145,19 +151,23 @@ function frame(now) {
   }
   ctx.globalAlpha = 1;
 
+  ctx.strokeStyle = '#e0e0ff'; ctx.lineWidth = 3;
+  for (const [x, y, a] of shots) { ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * 16, y - Math.sin(a) * 16); ctx.lineTo(x, y); ctx.stroke(); }
   const list = [...cells.values()].sort((a, b) => b.rmass - a.rmass);
+  // brood: faint ring in the leader's color so you can tell whose they are
+  for (const c of list) if (c.follower) { ctx.strokeStyle = c.frenzy ? '#ff5e8a' : c.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 2 / z; ctx.beginPath(); ctx.arc(c.rx, c.ry, radiusFor(c.rmass) * 1.35, 0, 6.28); ctx.stroke(); ctx.globalAlpha = 1; }
   for (const c of list) drawCell(ctx, { ...c, x: c.rx, y: c.ry, angle: c.rang, mass: c.rmass }, t);
   // labels on top
   ctx.textAlign = 'center';
   for (const c of list) {
     const r = radiusFor(c.rmass);
-    if (!c.human && r * z < 9) continue;
+    if (c.follower || (!c.human && !c.boss && r * z < 9)) continue;
     const size = Math.max(12, r * 0.38 * z) / z, ny = c.ry - r * 1.3 - 6 / z;
     ctx.font = `600 ${size}px Inter, Segoe UI, sans-serif`;
-    ctx.lineWidth = 3 / z; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = c.human ? '#fff' : 'rgba(255,255,255,.5)';
+    ctx.lineWidth = 3 / z; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = c.boss ? '#ff799c' : c.human ? '#fff' : 'rgba(255,255,255,.5)';
     const label = c.human ? `${c.name} · ${TIERS[c.tier].name}` : c.name;
     ctx.strokeText(label, c.rx, ny); ctx.fillText(label, c.rx, ny);
-    if (c.hp < 0.99) { const w = r * 1.4, h = 5 / z; ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(c.rx - w / 2, ny + 4 / z, w, h); ctx.fillStyle = c.hp > 0.4 ? '#b6efad' : '#ff799c'; ctx.fillRect(c.rx - w / 2, ny + 4 / z, w * c.hp, h); }
+    if (c.hp < 0.99 || c.boss) { const w = r * 1.4, h = 5 / z; ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(c.rx - w / 2, ny + 4 / z, w, h); ctx.fillStyle = c.hp > 0.4 ? '#b6efad' : '#ff799c'; ctx.fillRect(c.rx - w / 2, ny + 4 / z, w * c.hp, h); }
   }
   for (const p of fx) {
     p.t -= dt; const a = Math.max(0, p.t / p.max); ctx.globalAlpha = a;
@@ -175,8 +185,8 @@ function drawMinimap() {
   mctx.clearRect(0, 0, s, s);
   mctx.fillStyle = 'rgba(10,39,48,.85)'; mctx.fillRect(0, 0, s, s);
   for (const c of cells.values()) {
-    mctx.fillStyle = c.human ? c.color : 'rgba(228,244,237,.3)';
-    mctx.beginPath(); mctx.arc(c.rx / W * s, c.ry / H * s, c.human ? 4 : 1.5 + Math.min(3, c.rmass / 80), 0, 6.28); mctx.fill();
+    mctx.fillStyle = c.boss ? '#ff799c' : c.human || c.follower ? c.color : 'rgba(228,244,237,.3)';
+    mctx.beginPath(); mctx.arc(c.rx / W * s, c.ry / H * s, c.boss ? 6 : c.human ? 4 : c.follower ? 2 : 1.5 + Math.min(3, c.rmass / 80), 0, 6.28); mctx.fill();
   }
   const vw = innerWidth / cam.zoom, vh = innerHeight / cam.zoom;
   mctx.strokeStyle = 'rgba(182,239,173,.6)';

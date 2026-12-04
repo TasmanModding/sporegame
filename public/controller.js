@@ -1,5 +1,5 @@
 // Phone controller and microbe editor.
-import { PARTS, PART_COLORS, TIERS, radiusFor } from './parts.js';
+import { PARTS, PART_COLORS, TIERS, MUTATIONS } from './parts.js';
 import { drawCell, shapeScale } from './render.js';
 
 const $ = (s) => document.querySelector(s);
@@ -42,6 +42,10 @@ function connect() {
     } else if (m.t === 'tierUp') {
       buzz([60, 40, 60, 40, 120]);
       toast(`You grew into a ${TIERS[m.tier].name}! New part slot and parts unlocked. Tap EVOLVE.`, 3200);
+    } else if (m.t === 'mutate') {
+      buzz([40, 30, 40]); showMutations(m.options);
+    } else if (m.t === 'toast') {
+      buzz([100, 50, 100]); toast(m.text, 3500);
     } else if (m.t === 'error') {
       if (m.rejoin) { token = null; save(sessionStorage, 'tidal-token', null); joined = false; send({ t: 'join', design }); }
       else toast(m.error);
@@ -62,6 +66,9 @@ function onMe(m) {
   lastHp = m.hp;
   $('#evolveBtn').classList.toggle('ready', m.dna >= 6);
   renderAbilities(m.cd);
+  renderBrood(m);
+  $('#mutReady').hidden = !(m.alive && m.offer && !$('#mutate').classList.contains('on'));
+  if (m.muts.length) $('#hTier').textContent += ` · ${m.muts.map((k) => MUTATIONS[k].name).join(', ')}`;
   if (!m.alive) {
     $('#respawn').disabled = m.respawnIn > 0;
     $('#respawn').textContent = m.respawnIn > 0 ? `Respawn in ${Math.ceil(m.respawnIn / 1000)}` : 'Respawn';
@@ -86,6 +93,34 @@ function renderAbilities(cd) {
   }
   cd.forEach(([, v], i) => { const el = $('#abil').children[i]; if (el) el.querySelector('.cdv').style.height = `${v * 100}%`; });
 }
+
+// ---------- brood ----------
+function renderBrood(m) {
+  const row = $('#broodRow');
+  row.classList.toggle('locked', !m.alive || m.broodCap === 0);
+  const h = $('#hatch');
+  if (m.broodCap === 0) { h.textContent = `🐣 Brood unlocks at ${TIERS[1].name}`; h.disabled = true; }
+  else { h.textContent = `🐣 Hatch · ${m.broodCost} DNA  (${m.brood}/${m.broodCap})`; h.disabled = m.brood >= m.broodCap || m.dna < m.broodCost; }
+  for (const b of $('#modes').children) b.classList.toggle('sel', b.dataset.mode === m.broodMode);
+}
+$('#hatch').onclick = () => { send({ t: 'hatch' }); buzz(25); };
+for (const b of $('#modes').children) b.onclick = () => { send({ t: 'mode', mode: b.dataset.mode }); for (const x of $('#modes').children) x.classList.toggle('sel', x === b); buzz(10); };
+
+// ---------- mutations ----------
+function showMutations(options) {
+  const box = $('#mutOptions'); box.replaceChildren();
+  for (const k of options) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'mut';
+    const n = document.createElement('b'); n.textContent = MUTATIONS[k].name;
+    const d = document.createElement('small'); d.textContent = MUTATIONS[k].desc;
+    b.append(n, d);
+    b.onclick = () => { send({ t: 'mutate', key: k }); $('#mutate').classList.remove('on'); toast(`${MUTATIONS[k].name}!`); buzz(40); };
+    box.append(b);
+  }
+  resetInput(); $('#mutate').classList.add('on');
+}
+$('#mutLater').onclick = () => $('#mutate').classList.remove('on');
+$('#mutReady').onclick = () => me.offer && showMutations(me.offer);
 
 // ---------- joystick + boost ----------
 const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 }, keys = new Set();

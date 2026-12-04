@@ -49,7 +49,7 @@ test('mouths decide what you can eat; eating gives mass and DNA', () => {
 
 test('growing reaches a new stage and unlocks slots; evolving charges DNA and refunds half', () => {
   const g = quiet(), p = g.join({}), c = swim(g, p);
-  g.gain(c, TIERS[1].minMass); assert.equal(c.tier, 1); assert.equal(p.notices.at(-1).t, 'tierUp');
+  g.gain(c, TIERS[1].minMass); assert.equal(c.tier, 1); assert.ok(p.notices.some((n) => n.t === 'tierUp'));
   p.dna = 30;
   g.evolve(p, { name: 'Zip', parts: [{ type: 'sieve', a: 0 }, { type: 'jet', a: Math.PI }] });
   assert.equal(p.dna, 30 - PARTS.jet.cost); assert.deepEqual(c.actives, ['jet']);
@@ -88,4 +88,47 @@ test('the pond fills itself with food and wild microbes', () => {
   const g = new Game();
   for (let i = 0; i < 200; i++) g.tick(1 / 30, i * 33);
   assert.ok(g.food.length > 500); assert.ok(g.cells.filter((c) => c.bot).length >= 6);
+});
+
+test('reaching a new stage offers two mutations; picking one changes your cell', () => {
+  const g = quiet(), p = g.join({}), c = swim(g, p);
+  g.gain(c, TIERS[1].minMass);
+  assert.equal(p.offer.length, 2); assert.equal(p.notices.some((n) => n.t === 'mutate'), true);
+  assert.throws(() => g.mutate(p, 'nope'), /No mutation/);
+  const hp = c.maxHp; p.offer = ['tough', 'swift']; g.mutate(p, 'tough');
+  assert.ok(c.maxHp > hp); assert.equal(p.offer, null); assert.ok(c.muts.has('tough'));
+});
+
+test('brood: hatching costs DNA, is capped by stage, and followers never hurt their own leader', () => {
+  const g = quiet(), p = g.join({ parts: [{ type: 'fang', a: 0 }] }), c = swim(g, p);
+  p.dna = 100;
+  assert.throws(() => g.hatch(p), /unlocks|Grow/);
+  g.gain(c, TIERS[1].minMass); p.offer = null;
+  const f = g.hatch(p); assert.equal(f.team, c.team); assert.equal(g.broodOf(c).length, 1);
+  assert.throws(() => g.hatch(p), /full/);
+  // a follower sitting on its leader does no damage and is not swallowed
+  c.shield = f.shield = 0; f.x = c.x; f.y = c.y; const hp = c.hp;
+  for (let i = 0; i < 10; i++) g.tick(0.03, i * 30);
+  assert.equal(c.hp >= hp, true); assert.equal(f.dead, undefined);
+});
+
+test('brood attack enemies near their leader, and go feral when the leader dies', () => {
+  const g = quiet(), p = g.join({}), c = swim(g, p), enemy = g.makeCell({ bot: true, mass: 20, x: c.x + 120, y: c.y });
+  g.gain(c, TIERS[1].minMass); p.dna = 50; p.offer = null;
+  const f = g.hatch(p); f.shield = c.shield = enemy.shield = 0; p.broodMode = 'hunt';
+  enemy.botThink = () => {}; const hp = enemy.hp;
+  for (let i = 0; i < 90; i++) { g.input(p, { x: 0, y: 0 }, i * 33); g.botThink = () => {}; g.tick(1 / 30, i * 33); }
+  assert.ok(enemy.dead || enemy.hp < hp, 'the brood bit the enemy');
+  g.kill(c, null);
+  assert.equal(f.follower, false); assert.equal(f.team, null);
+});
+
+test('pond events: the apex beast shares a DNA prize among everyone who hurt it', () => {
+  const g = quiet(), a = g.join({}), b = g.join({}), ca = swim(g, a), cb = swim(g, b);
+  g.runEvent('apex'); const boss = g.cells.find((c) => c.boss);
+  assert.ok(boss && g.banner);
+  const da = a.dna, db = b.dna;
+  g.damage(boss, 300, ca); g.damage(boss, 100, cb); g.damage(boss, 1e6, ca);
+  assert.ok(boss.dead); assert.ok(a.dna - da > b.dna - db); assert.ok(b.dna > db);
+  assert.equal(g.runEvent('bloom'), 'bloom'); assert.ok(g.food.length >= 160);
 });

@@ -6,6 +6,7 @@ const TIERS = [
   { name: 'Drifter',   minMass: 120, slots: 5 },
   { name: 'Lurker',    minMass: 250, slots: 6 },
   { name: 'Behemoth',  minMass: 450, slots: 7 },
+  { name: 'Colossus',  minMass: 750, slots: 8 },
 ];
 
 // kind: passive | active | mouth
@@ -23,12 +24,16 @@ const PARTS = {
   zap:     { name: 'Zap Node',     kind: 'active',  cost: 20, tier: 2, cd: 6,  desc: 'Button: electric pulse that hurts nearby cells.' },
   bile:    { name: 'Bile Duct',    kind: 'passive', cost: 15, tier: 3, desc: 'Boosting leaves a toxic trail behind you.' },
   split:   { name: 'Budding Sac',  kind: 'active',  cost: 22, tier: 3, cd: 14, desc: 'Button: shed a decoy bud that distracts hunters.' },
+  chamber: { name: 'Brood Chamber', kind: 'passive', cost: 12, tier: 1, desc: '+1 brood follower, and your brood hatch bigger.' },
+  barb:    { name: 'Barb Launcher', kind: 'active', cost: 18, tier: 2, cd: 2.5, desc: 'Button: fire a stinging barb the way you face.' },
+  frenzy:  { name: 'Frenzy Gland', kind: 'active',  cost: 20, tier: 3, cd: 15, desc: 'Button: your brood go wild, faster and harder hitting for 6s.' },
 };
 
 const PART_COLORS = {
   sieve: '#7be07b', fang: '#ff6b6b', whip: '#ffd36b', cilia: '#c9b8ff', thorn: '#f2f2f2',
   plate: '#8fa3b8', feeler: '#ffb3e6', vacuole: '#6bd5ff', jet: '#ff9f43', murk: '#7a5cff',
   zap: '#fff36b', bile: '#9be36b', split: '#ff8fc7',
+  chamber: '#ffc2a3', barb: '#e0e0ff', frenzy: '#ff5e8a',
 };
 
 function tierFor(mass) {
@@ -38,4 +43,18 @@ function tierFor(mass) {
 }
 function radiusFor(mass) { return 6 + Math.sqrt(mass) * 3.6; }
 
-export { TIERS, PARTS, PART_COLORS, tierFor, radiusFor };
+// Mutations: one is offered as a choice of two each time you reach a new stage. Lost when you die.
+const MUTATIONS = {
+  tough:   { name: 'Thick Membrane', desc: '+30% max health.' },
+  glutton: { name: 'Glutton',        desc: '+20% mass from everything you eat.' },
+  swift:   { name: 'Streamlined',    desc: '+10% swim speed.' },
+  brood:   { name: 'Broodmother',    desc: '+1 brood follower, and hatching costs less.' },
+  venom:   { name: 'Venom',          desc: 'Your thorns, fangs, barbs and brood poison what they hit.' },
+  regen:   { name: 'Regrowth',       desc: 'Heal twice as fast.' },
+  thrifty: { name: 'Efficient Boost', desc: 'Boosting sheds 40% less mass.' },
+  alpha:   { name: 'Pack Leader',    desc: 'Your brood swim faster and hit 30% harder.' },
+  keen:    { name: 'Keen Senses',    desc: 'Pull in food from much further away.' },
+  barbed:  { name: 'Barbed Hide',    desc: 'Anything that hurts you up close takes 30% back.' },
+};
+
+export { TIERS, PARTS, PART_COLORS, MUTATIONS, tierFor, radiusFor };

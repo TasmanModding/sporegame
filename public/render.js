@@ -72,6 +72,8 @@ export function drawCell(ctx, c, t, radius = radiusFor(c.mass)) {
   }
   for (const [type, a] of c.parts) if (!BEHIND.has(type)) drawPart(ctx, type, a, r, t + c.seed, c.shape);
   if (c.boost) { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, r * 1.25, 2.4, 3.9); ctx.stroke(); }
+  if (c.poison) { ctx.fillStyle = 'rgba(155,227,107,.35)'; ctx.beginPath(); ctx.arc(0, 0, r * 1.1, 0, 6.28); ctx.fill(); }
+  if (c.boss) { ctx.strokeStyle = 'rgba(255,121,156,.5)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, r * 1.15 + Math.sin(t * 3) * 4, 0, 6.28); ctx.stroke(); }
   if (c.shield) { ctx.strokeStyle = '#dbf8e788'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.arc(0, 0, r * 1.3, 0, 6.28); ctx.stroke(); ctx.setLineDash([]); }
   ctx.restore();
 }

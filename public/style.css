@@ -75,3 +75,17 @@
 .roster .player-row{padding:7px 0}
 .roster{max-height:calc(100dvh - 400px)}
 @media(max-width:900px){.host #minimap{right:20px;width:120px;height:120px}}
+#banner{position:absolute;left:50%;top:100px;transform:translateX(-50%) translateY(-10px);max-width:min(720px,80vw);text-align:center;padding:14px 22px;border-radius:14px;background:#0c2a33ee;border:1px solid var(--mint);color:var(--ink);font-size:1.05rem;font-weight:600;opacity:0;transition:opacity .4s,transform .4s;pointer-events:none}
+#banner.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.brood{display:flex;gap:8px;align-items:center;padding:10px 14px 0;flex-wrap:wrap}
+.brood.locked .modes{opacity:.35;pointer-events:none}
+.hatch{padding:9px 12px;font-size:.85rem;font-weight:700}
+.modes{display:flex;gap:5px}
+.mut-ready{margin:10px 14px 0;background:#f5e681;color:#102b2e;font-weight:800;animation:pulse 1s infinite}
+.mutate{z-index:12;padding:20px}
+.mut-box{width:100%;max-width:380px;text-align:center}
+.mut-box h2{margin:6px 0 2px;font-weight:600}
+#mutOptions{display:flex;flex-direction:column;gap:10px;margin:16px 0}
+.mut{text-align:left;padding:16px;border:2px solid var(--mint);background:#0c2932}
+.mut b{display:block;font-size:1.1rem;color:var(--mint)}
+.mut small{display:block;font-size:.85rem;color:var(--ink);margin-top:4px}
