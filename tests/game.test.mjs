@@ -148,3 +148,16 @@ test('playtest fixes: no repeat mutations from shrinking, poison wears off, boss
   g.damage(boss, 300 / boss.armor, cb); g.damage(boss, 1e6, ca);
   assert.ok(Math.abs((a.dna - da) - (b.dna - db)) <= 1, 'even split when damage was even');
 });
+
+test('upgrades: cost rises per level, cap at five, and only count up to your stage', () => {
+  const g = quiet(), p = g.join({}), c = swim(g, p);
+  p.dna = 200; const base = c.speedMul;
+  assert.equal(g.upgrade(p, 'speed'), 1); assert.ok(c.speedMul > base);
+  g.upgrade(p, 'speed'); const atSpeck = c.speedMul;
+  assert.equal(p.levels.speed, 2); assert.equal(g.lvl(c, 'speed'), 1, 'a Speck only uses level 1');
+  assert.equal(atSpeck, c.speedMul);
+  g.gain(c, TIERS[1].minMass); assert.equal(g.lvl(c, 'speed'), 2); assert.ok(c.speedMul > atSpeck);
+  for (let i = 0; i < 3; i++) g.upgrade(p, 'speed');
+  assert.throws(() => g.upgrade(p, 'speed'), /fully/); assert.throws(() => g.upgrade(p, 'nope'), /Unknown/);
+  p.dna = 0; assert.throws(() => g.upgrade(p, 'bite'), /DNA/);
+});

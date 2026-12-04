@@ -1,5 +1,5 @@
 // Phone controller and microbe editor.
-import { PARTS, PART_COLORS, TIERS, MUTATIONS } from './parts.js';
+import { PARTS, PART_COLORS, TIERS, MUTATIONS, UPGRADES, UPGRADE_MAX, upgradeCost } from './parts.js';
 import { drawCell, shapeScale } from './render.js';
 
 const $ = (s) => document.querySelector(s);
@@ -75,7 +75,7 @@ function onMe(m) {
     $('#respawn').textContent = m.respawnIn > 0 ? `Respawn in ${Math.ceil(m.respawnIn / 1000)}` : 'Respawn';
     if (screen() === 'pad') show('dead');
   } else if (!wasAlive && screen() === 'dead') show('pad');
-  if (screen() === 'editor') { updateEditorInfo(); if (draft && m.tier !== draft._tier) buildPalette(); }
+  if (screen() === 'editor') { updateEditorInfo(); if (!$('#upgPanel').hidden) buildUpgrades(); if (draft && m.tier !== draft._tier) buildPalette(); }
 }
 
 // ---------- abilities ----------
@@ -184,7 +184,7 @@ function openEditor() {
   $('#name').value = draft.name || '';
   $('#edMsg').textContent = me.alive ? 'Careful: your cell keeps drifting in the pond while you edit!' : 'Pick a part below, then tap your cell to attach it. Tap a part on the cell to remove it.';
   $('#edCancel').style.display = hasSwum ? '' : 'none';
-  selPart = null; buildColors(); buildShapes(); buildPalette(); show('editor'); updateEditorInfo();
+  selPart = null; buildColors(); buildShapes(); buildDiet(); buildPalette(); setTab('body'); show('editor'); updateEditorInfo();
 }
 $('#edCancel').onclick = () => show(me.alive ? 'pad' : 'dead');
 $('#edGo').onclick = () => {
@@ -201,6 +201,46 @@ function buildShapes() {
   const box = $('#shapes'); box.replaceChildren();
   SHAPES.forEach((n, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (i === draft.shape ? ' sel' : ''); b.textContent = n; b.onclick = () => { draft.shape = i; buildShapes(); }; box.append(b); });
 }
+// ---------- diet: swaps your mouths ----------
+function dietOf(parts) { const s = parts.some((p) => p.type === 'sieve'), f = parts.some((p) => p.type === 'fang'); return s && f ? 'omni' : f ? 'hunter' : 'grazer'; }
+function buildDiet() { const d = dietOf(draft.parts); for (const b of $('#diet').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.diet === d); }
+for (const b of $('#diet').querySelectorAll('button')) b.onclick = () => {
+  const rest = draft.parts.filter((p) => PARTS[p.type].kind !== 'mouth');
+  const mouths = { grazer: [{ type: 'sieve', a: 0 }], hunter: [{ type: 'fang', a: 0 }], omni: [{ type: 'fang', a: 0.35 }, { type: 'sieve', a: -0.35 }] }[b.dataset.diet];
+  draft.parts = [...mouths, ...rest];
+  const tier = tierNow();
+  if (draft.parts.length > TIERS[tier].slots) { draft.parts = draft.parts.slice(0, TIERS[tier].slots); $('#edMsg').textContent = 'Not enough slots, so a part came off to make room.'; }
+  else $('#edMsg').textContent = { grazer: 'Grazer: eats green algae.', hunter: 'Hunter: eats meat and swallows smaller cells.', omni: 'Omnivore: eats everything, a bit less from each bite. Uses two slots.' }[b.dataset.diet];
+  buildDiet(); updateEditorInfo();
+};
+
+// ---------- tabs and upgrades ----------
+function setTab(t) {
+  for (const b of document.querySelectorAll('.tab')) b.classList.toggle('sel', b.dataset.tab === t);
+  for (const id of ['#colors', '#shapes', '#diet', '#previewWrap', '#edMsg', '#palette']) $(id).hidden = t !== 'body';
+  $('#upgPanel').hidden = t !== 'upg';
+  $('#edGo').parentElement.hidden = false;
+  if (t === 'upg') buildUpgrades(); else resizePreview();
+}
+for (const b of document.querySelectorAll('.tab')) b.onclick = () => setTab(b.dataset.tab);
+function buildUpgrades() {
+  const box = $('#upgList'); box.replaceChildren();
+  const levels = me.levels || {}, cap = me.levelCap || 1;
+  for (const [k, u] of Object.entries(UPGRADES)) {
+    const lv = levels[k] || 0, row = document.createElement('div'); row.className = 'upg';
+    const info = document.createElement('div');
+    const n = document.createElement('b'); n.textContent = `${u.icon} ${u.name}`;
+    const pips = document.createElement('span'); pips.className = 'pips';
+    for (let i = 0; i < UPGRADE_MAX; i++) { const d = document.createElement('i'); d.className = i < Math.min(lv, cap) ? 'on' : i < lv ? 'held' : ''; pips.append(d); }
+    const d = document.createElement('small'); d.textContent = `Each level: ${u.per}`;
+    info.append(n, pips, d);
+    const buy = document.createElement('button'); buy.type = 'button'; buy.className = 'primary';
+    if (lv >= UPGRADE_MAX) { buy.textContent = 'MAX'; buy.disabled = true; }
+    else { const c = upgradeCost(lv); buy.textContent = `+1 · ${c} DNA`; buy.disabled = me.dna < c; buy.onclick = () => { send({ t: 'upgrade', key: k }); buzz(20); }; }
+    row.append(info, buy); box.append(row);
+  }
+}
+
 function buildPalette() {
   const tier = tierNow(); draft._tier = tier;
   const box = $('#palette'); box.replaceChildren();
@@ -260,12 +300,12 @@ pv.addEventListener('click', (e) => {
   for (let i = 0; i < draft.parts.length; i++) {
     const p = draft.parts[i], sa = p.a - Math.PI / 2, rr = pvR * shapeScale(draft.shape, p.a) * 1.05;
     if (Math.hypot(cx + Math.cos(sa) * rr - x, cy + Math.sin(sa) * rr - y) < 20) {
-      draft.parts.splice(i, 1); $('#edMsg').textContent = `Removed ${PARTS[p.type].name}.`; updateEditorInfo(); return;
+      draft.parts.splice(i, 1); $('#edMsg').textContent = `Removed ${PARTS[p.type].name}.`; buildDiet(); updateEditorInfo(); return;
     }
   }
   if (!selPart) { $('#edMsg').textContent = 'Pick a part from the list first.'; return; }
   const tier = tierNow();
   if (draft.parts.length >= TIERS[tier].slots) { $('#edMsg').textContent = `No free slots. Grow bigger for more (${TIERS[tier].slots} now).`; buzz(60); return; }
   draft.parts.push({ type: selPart, a: +a.toFixed(2) });
-  $('#edMsg').textContent = `Attached ${PARTS[selPart].name}.`; buzz(15); updateEditorInfo();
+  $('#edMsg').textContent = `Attached ${PARTS[selPart].name}.`; buzz(15); buildDiet(); updateEditorInfo();
 });

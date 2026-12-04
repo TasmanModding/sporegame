@@ -6,8 +6,11 @@
 
 <section id="editor" class="screen">
   <div class="ed-top"><input id="name" maxlength="16" placeholder="Name your microbe" autocomplete="nickname"><div id="dnaBox" class="dna">🧬 0</div></div>
+  <div class="tabs"><button type="button" class="tab sel" data-tab="body">Body &amp; parts</button><button type="button" class="tab" data-tab="upg">Upgrades</button></div>
+  <div id="upgPanel" class="upg-panel" hidden><p class="micro">Upgrades stay with you when you die, but each one only works up to your stage (Speck uses level 1, Wisp level 2, and so on).</p><div id="upgList"></div></div>
   <div class="row" id="colors"></div>
   <div class="row" id="shapes"></div>
+  <div class="row" id="diet"><span class="lbl">Diet</span><button type="button" class="chip" data-diet="grazer">Grazer</button><button type="button" class="chip" data-diet="hunter">Hunter</button><button type="button" class="chip" data-diet="omni">Omnivore</button></div>
   <div id="previewWrap"><canvas id="preview" aria-label="Your cell. Tap to attach or remove parts."></canvas><div id="slots" class="slots"></div></div>
   <div id="edMsg" class="ed-msg">Pick a part below, then tap your cell to attach it. Tap a part on the cell to remove it.</div>
   <div id="palette"></div>

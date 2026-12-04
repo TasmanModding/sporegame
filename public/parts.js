@@ -57,4 +57,16 @@ const MUTATIONS = {
   barbed:  { name: 'Barbed Hide',    desc: 'Anything that hurts you up close takes 30% back.' },
 };
 
-export { TIERS, PARTS, PART_COLORS, MUTATIONS, tierFor, radiusFor };
+// Upgrades: stackable levels bought with DNA in the phone's Upgrades tab. You keep them when you die,
+// but a level only counts once you are big enough (stage number + 1), so you grow back into them.
+const UPGRADES = {
+  speed:  { name: 'Swim Speed',  icon: '≋', per: '+7% speed' },
+  bite:   { name: 'Bite Power',  icon: '⚔', per: '+15% damage from thorns, fangs, barbs and zaps' },
+  tough:  { name: 'Toughness',   icon: '◇', per: '+12% health and 5% less damage taken' },
+  digest: { name: 'Digestion',   icon: '✿', per: '+10% mass and DNA from food' },
+  brood:  { name: 'Brood Power', icon: '✦', per: 'Brood hatch 15% bigger and hit 15% harder' },
+};
+const UPGRADE_MAX = 5;
+const upgradeCost = (level) => 6 * (level + 1);
+
+export { TIERS, PARTS, PART_COLORS, MUTATIONS, UPGRADES, UPGRADE_MAX, upgradeCost, tierFor, radiusFor };

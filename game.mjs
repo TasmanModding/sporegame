@@ -1,6 +1,6 @@
 // Tidal Cells game simulation. Pure logic, no networking, so it can be tested directly.
 import { randomUUID } from 'node:crypto';
-import { PARTS, TIERS, MUTATIONS, tierFor, radiusFor } from './public/parts.js';
+import { PARTS, TIERS, MUTATIONS, UPGRADES, UPGRADE_MAX, upgradeCost, tierFor, radiusFor } from './public/parts.js';
 
 export const WIDTH = 5200, HEIGHT = 5200, MAX_PLAYERS = 8;
 export const START_MASS = 20, START_DNA = 14, RESPAWN_MS = 3000;
@@ -56,27 +56,30 @@ export class Game {
       team: o.team || null, owner: o.owner || null, life: o.life || 0, muts: new Set(o.muts || []),
       x: clamp(o.x ?? rnd(200, WIDTH - 200), 30, WIDTH - 30), y: clamp(o.y ?? rnd(200, HEIGHT - 200), 30, HEIGHT - 30), vx: 0, vy: 0, angle: rnd(0, Math.PI * 2),
       mass: o.mass ?? START_MASS, hp: 0, parts: (o.parts || [{ type: 'sieve', a: 0 }]).map((p) => ({ ...p })),
-      cd: {}, input: { x: 0, y: 0, boost: false }, hurt: 0, shield: 0, poison: 0, frenzy: 0, score: 0, kills: 0, boosting: false, shed: 0,
+      levels: o.levels || null, cd: {}, input: { x: 0, y: 0, boost: false }, hurt: 0, shield: 0, poison: 0, frenzy: 0, score: 0, kills: 0, boosting: false, shed: 0,
       ai: { tx: 0, ty: 0, t: 0, target: null, orbit: rnd(0, Math.PI * 2) }, damagers: o.boss ? new Map() : null,
     };
     c.tier = tierFor(c.mass);
     this.recompute(c); c.hp = c.maxHp;
     this.cells.push(c); return c;
   }
+  // upgrade level that counts right now: capped by how big you are
+  lvl(c, k) { return c && c.levels ? Math.min(c.levels[k] || 0, c.tier + 1) : 0; }
   recompute(c) {
-    const n = (t) => countParts(c, t), m = (k) => c.muts.has(k);
+    const n = (t) => countParts(c, t), m = (k) => c.muts.has(k), L = (k) => this.lvl(c, k);
     c.eatsPlant = n('sieve') > 0; c.eatsMeat = n('fang') > 0;
     if (!c.eatsPlant && !c.eatsMeat) c.eatsPlant = true;
-    c.speedMul = (1 + 0.18 * n('whip')) * Math.pow(0.94, n('plate')) * (m('swift') ? 1.1 : 1) * (c.boss ? 0.7 : 1);
+    c.speedMul = (1 + 0.18 * n('whip')) * Math.pow(0.94, n('plate')) * (m('swift') ? 1.1 : 1) * (c.boss ? 0.7 : 1) * (1 + 0.07 * L('speed'));
+    c.dmgMul = 1 + 0.15 * L('bite');
     c.accel = 5 + 3 * n('cilia');
-    c.armor = Math.pow(0.75, n('plate')) * (c.boss ? 0.6 : 1);
+    c.armor = Math.pow(0.75, n('plate')) * (c.boss ? 0.6 : 1) * Math.pow(0.95, L('tough'));
     c.magnet = 70 * n('feeler') + (m('keen') ? 110 : 0);
     c.regen = (2 + 3 * n('vacuole')) * (m('regen') ? 2 : 1);
     c.actives = [...new Set(c.parts.filter((p) => PARTS[p.type].kind === 'active').map((p) => p.type))];
     for (const a of c.actives) c.cd[a] ??= 0;
     this.updateMaxHp(c);
   }
-  updateMaxHp(c) { c.maxHp = (60 + c.mass * 0.9 + 40 * countParts(c, 'vacuole')) * (c.muts.has('tough') ? 1.3 : 1); }
+  updateMaxHp(c) { c.maxHp = (60 + c.mass * 0.9 + 40 * countParts(c, 'vacuole')) * (c.muts.has('tough') ? 1.3 : 1) * (1 + 0.12 * this.lvl(c, 'tough')); }
   spawnBot() {
     const mass = Math.random() < 0.6 ? rnd(12, 40) : rnd(40, 160), t = tierFor(mass), hunter = Math.random() < 0.4;
     const parts = [{ type: hunter ? 'fang' : 'sieve', a: 0 }];
@@ -109,7 +112,7 @@ export class Game {
     const d = design(value);
     const fits = d.parts.length && d.parts.length <= TIERS[0].slots && d.parts.every((p) => PARTS[p.type].tier === 0) && designCost(d.parts) <= START_DNA;
     if (!fits) d.parts = [{ type: 'sieve', a: 0 }];
-    const p = { id: randomUUID(), token: randomUUID(), dna: START_DNA - designCost(d.parts), design: d, cell: null, deadUntil: 0, lastSeen: now, lastInput: now, best: 0, notices: [], broodMode: 'guard', offer: null };
+    const p = { id: randomUUID(), token: randomUUID(), dna: START_DNA - designCost(d.parts), design: d, cell: null, deadUntil: 0, lastSeen: now, lastInput: now, best: 0, notices: [], broodMode: 'guard', offer: null, levels: Object.fromEntries(Object.keys(UPGRADES).map((k) => [k, 0])) };
     this.players.set(p.token, p);
     return p;
   }
@@ -120,7 +123,7 @@ export class Game {
     const keep = p.design.parts.filter((q) => PARTS[q.type].tier === 0).slice(0, TIERS[0].slots);
     p.dna += Math.floor((designCost(p.design.parts) - designCost(keep)) / 2);
     p.design.parts = keep; p.offer = null;
-    p.cell = this.makeCell({ ...p.design, ...this.farSpot(), playerToken: p.token, team: p.id, mass: START_MASS });
+    p.cell = this.makeCell({ ...p.design, ...this.farSpot(), playerToken: p.token, team: p.id, mass: START_MASS, levels: p.levels });
     p.cell.shield = 3; p.maxTier = 0;
     p.lastInput = now;
     return true;
@@ -151,6 +154,18 @@ export class Game {
   }
   ability(p, a) { return p.cell ? this.useAbility(p.cell, String(a)) : false; }
 
+  // ---------- upgrades ----------
+  upgrade(p, key) {
+    if (!Object.hasOwn(UPGRADES, key)) throw new Error('Unknown upgrade.');
+    const level = p.levels[key];
+    if (level >= UPGRADE_MAX) throw new Error(`${UPGRADES[key].name} is fully evolved.`);
+    const cost = upgradeCost(level);
+    if (p.dna < cost) throw new Error(`You need ${cost} DNA.`);
+    p.dna -= cost; p.levels[key]++;
+    if (p.cell) { const frac = p.cell.hp / p.cell.maxHp; this.recompute(p.cell); p.cell.hp = frac * p.cell.maxHp; this.events.push({ k: 'evolve', x: p.cell.x, y: p.cell.y }); }
+    return p.levels[key];
+  }
+
   // ---------- mutations ----------
   offerMutation(p) {
     const c = p.cell; if (!c) return;
@@ -179,7 +194,7 @@ export class Game {
     if (have >= cap) throw new Error(`Your brood is full (${cap}). Grow or add a Brood Chamber for more.`);
     if (p.dna < cost) throw new Error(`Hatching needs ${cost} DNA.`);
     p.dna -= cost;
-    const mass = clamp(c.mass * (0.22 + 0.06 * countParts(c, 'chamber')), 10, 120);
+    const mass = clamp(c.mass * (0.22 + 0.06 * countParts(c, 'chamber')) * (1 + 0.15 * this.lvl(c, 'brood')), 10, 140);
     // brood copy your mouths and weapons, nothing fancy
     const parts = c.parts.filter((q) => ['sieve', 'fang', 'thorn', 'whip', 'plate'].includes(q.type)).slice(0, 3);
     if (!parts.some((q) => PARTS[q.type].kind === 'mouth')) parts.unshift({ type: c.eatsMeat ? 'fang' : 'sieve', a: 0 });
@@ -206,7 +221,7 @@ export class Game {
       this.clouds.push({ x: c.x - Math.cos(c.angle) * r * 1.5, y: c.y - Math.sin(c.angle) * r * 1.5, r: 90 + r * 1.6, t: 5, team: c.team, owner: c.id });
     } else if (a === 'zap') {
       const R = r * 2.6 + 60;
-      for (const o of this.cells) if (o !== c && !o.dead && !this.allied(o, c) && Math.hypot(o.x - c.x, o.y - c.y) < R + radiusFor(o.mass)) this.damage(o, 22 + c.mass * 0.08, c);
+      for (const o of this.cells) if (o !== c && !o.dead && !this.allied(o, c) && Math.hypot(o.x - c.x, o.y - c.y) < R + radiusFor(o.mass)) this.damage(o, (22 + c.mass * 0.08) * c.dmgMul, c);
       this.events.push({ k: 'zap', x: c.x, y: c.y, r: R });
     } else if (a === 'split') {
       if (c.mass < 30) { c.cd[a] = 1; return false; }
@@ -216,7 +231,7 @@ export class Game {
       b.vx = Math.cos(ang) * 600; b.vy = Math.sin(ang) * 600; b.angle = ang; b.input = { x: Math.cos(ang), y: Math.sin(ang), boost: false };
     } else if (a === 'barb') {
       const sp = 950;
-      this.shots.push({ x: c.x + Math.cos(c.angle) * r, y: c.y + Math.sin(c.angle) * r, vx: Math.cos(c.angle) * sp + c.vx * 0.5, vy: Math.sin(c.angle) * sp + c.vy * 0.5, t: 0.9, src: c, dmg: 16 + c.mass * 0.05 });
+      this.shots.push({ x: c.x + Math.cos(c.angle) * r, y: c.y + Math.sin(c.angle) * r, vx: Math.cos(c.angle) * sp + c.vx * 0.5, vy: Math.sin(c.angle) * sp + c.vy * 0.5, t: 0.9, src: c, dmg: (16 + c.mass * 0.05) * c.dmgMul });
     } else if (a === 'frenzy') {
       const brood = this.broodOf(c);
       if (!brood.length) { c.cd[a] = 1; return false; }
@@ -281,8 +296,10 @@ export class Game {
       return;
     }
     if (c.muts.has('glutton')) m *= 1.2;
+    m *= 1 + 0.1 * this.lvl(c, 'digest');
     const before = c.tier;
     c.mass += m; c.score += m; c.tier = tierFor(c.mass);
+    if (c.tier !== before && c.levels) this.recompute(c);
     const p = c.playerToken && this.players.get(c.playerToken);
     if (!p) return;
     p.dna += m * 0.35;
@@ -294,7 +311,7 @@ export class Game {
     }
   }
   hitWith(att, def, dir, dt) {
-    const lead = this.leaderOf(att), boost = att.follower ? (att.frenzy > 0 ? 1.6 : 1) * (lead?.muts.has('alpha') ? 1.3 : 1) : 1;
+    const lead = this.leaderOf(att), boost = att.follower ? (att.frenzy > 0 ? 1.6 : 1) * (lead?.muts.has('alpha') ? 1.3 : 1) * (1 + 0.15 * this.lvl(lead, 'brood')) : att.dmgMul;
     let total = 0;
     for (const p of att.parts) {
       if (p.type !== 'thorn' && p.type !== 'fang') continue;
@@ -366,7 +383,8 @@ export class Game {
       if (c.boss && (c.life -= dt) <= 0) { c.dead = true; this.setBanner('The Abyssal Gulper sinks back into the deep…'); continue; }
       if (c.bud && (c.life -= dt) <= 0) { c.dead = true; for (let i = 0; i < 4; i++) this.spawnFood('meat', c.x + rnd(-10, 10), c.y + rnd(-10, 10), c.mass / 4); continue; }
       const r = radiusFor(c.mass);
-      c.tier = tierFor(c.mass);
+      const t0 = c.tier; c.tier = tierFor(c.mass);
+      if (c.tier !== t0 && c.levels) this.recompute(c);
       for (const k in c.cd) c.cd[k] = Math.max(0, c.cd[k] - dt);
       c.hurt = Math.max(0, c.hurt - dt); c.shield = Math.max(0, c.shield - dt); c.frenzy = Math.max(0, c.frenzy - dt);
       if (c.poison > 0) { c.poison -= dt; const by = c.poisonBy && !c.poisonBy.dead ? c.poisonBy : null; const s = c.shield; c.shield = 0; this.damage(c, 7 * dt / c.armor, by, true); c.shield = s; if (c.dead) continue; }
@@ -568,7 +586,7 @@ export class Game {
       cd: c ? c.actives.map((a) => [a, +(c.cd[a] / PARTS[a].cd).toFixed(2)]) : [],
       rank: c ? ranked.indexOf(c) + 1 : 0, of: ranked.length, score: c ? Math.round(c.score) : 0, best: p.best,
       brood: c ? this.broodOf(c).length : 0, broodCap: c ? this.broodCap(c) : 0, broodCost: c ? this.broodCost(c) : BROOD_COST, broodMode: p.broodMode,
-      muts: c ? [...c.muts] : [], offer: p.offer, poisoned: c ? c.poison > 0 : false,
+      muts: c ? [...c.muts] : [], offer: p.offer, levels: p.levels, levelCap: c ? c.tier + 1 : 1, poisoned: c ? c.poison > 0 : false,
     };
   }
 }

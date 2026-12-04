@@ -92,3 +92,19 @@
 #toast{top:auto;bottom:calc(env(safe-area-inset-bottom) + 140px);pointer-events:none}
 @media(max-width:1100px){#banner{top:auto;bottom:70px}.host .roster{max-height:calc(100dvh - 260px)}}
 .host .roster{max-height:calc(100dvh - 330px)}
+.tabs{display:flex;gap:6px}
+.tab{flex:1;padding:9px;font-size:.85rem}
+.tab.sel{background:var(--mint);color:#102b2e;border-color:var(--mint);font-weight:700}
+.lbl{font-size:.7rem;letter-spacing:.12em;color:var(--muted);margin-right:4px;text-transform:uppercase}
+.upg-panel{flex:1;overflow-y:auto;touch-action:pan-y}
+.upg{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #1e3d45;border-radius:12px;background:#0c2932;margin-bottom:8px}
+.upg>div{flex:1}
+.upg b{display:block;font-size:.95rem}
+.upg small{display:block;font-size:.72rem;margin-top:4px}
+.upg .primary{padding:10px 12px;font-size:.8rem;white-space:nowrap}
+.pips{display:flex;gap:4px;margin-top:6px}
+.pips i{width:16px;height:6px;border-radius:3px;background:#1e3d45}
+.pips i.on{background:var(--mint)}
+.pips i.held{background:#5c868e}
+[hidden]{display:none !important}
+.phone .upg .primary{width:auto;flex:none}

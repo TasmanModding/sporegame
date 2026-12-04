@@ -103,6 +103,7 @@ function onMessage(conn, m) {
     else if (m.t === 'design') { game.evolve(p, m.design || {}); conn.send({ t: 'designResult', ok: true, design: p.design, dna: Math.floor(p.dna) }); if (!p.cell) game.spawn(p); }
     else if (m.t === 'leave') { game.leave(p); conn.player = null; }
     else if (m.t === 'hatch') game.hatch(p);
+    else if (m.t === 'upgrade') { const lv = game.upgrade(p, String(m.key)); conn.send({ t: 'toast', text: `Upgraded to level ${lv}!` }); }
     else if (m.t === 'mode') game.setBroodMode(p, m.mode);
     else if (m.t === 'mutate') game.mutate(p, String(m.key));
   } catch (error) {
